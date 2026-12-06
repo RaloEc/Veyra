@@ -230,6 +230,7 @@ CREATE TABLE IF NOT EXISTS public.events (
 );
 
 ALTER TABLE public.events ADD COLUMN IF NOT EXISTS folder_id TEXT;
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS control_level TEXT DEFAULT 'normal';
 
 ALTER TABLE public.events ENABLE ROW LEVEL SECURITY;
 

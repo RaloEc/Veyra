@@ -13,6 +13,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import { toast } from '../src/lib/toast';
 import {
     User,
     Mail,
@@ -92,18 +93,6 @@ export default function ProfileScreen() {
         totalNotes: 0,
     });
 
-    const [toast, setToast] = useState<{
-        show: boolean;
-        type: 'success' | 'info' | 'error';
-        title: string;
-        message: string;
-    }>({
-        show: false,
-        type: 'success',
-        title: '',
-        message: '',
-    });
-
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [deleteConfirmText, setDeleteConfirmText] = useState('');
     const [isDeletingAccount, setIsDeletingAccount] = useState(false);
@@ -180,8 +169,13 @@ export default function ProfileScreen() {
     }, [userName, userEmail, session]);
 
     const showToast = (type: 'success' | 'info' | 'error', title: string, message: string) => {
-        setToast({ show: true, type, title, message });
-        setTimeout(() => setToast(prev => ({ ...prev, show: false })), 3500);
+        if (type === 'success') {
+            toast.success(title, { description: message });
+        } else if (type === 'error') {
+            toast.error(title, { description: message });
+        } else {
+            toast.info(title, { description: message });
+        }
     };
 
     const handleSave = async () => {
@@ -771,36 +765,6 @@ export default function ProfileScreen() {
                     </TouchableOpacity>
                 </TouchableOpacity>
             </Modal>
-
-            {/* ─── Feedback Toast ────────────────────────────────────── */}
-            {toast.show && (
-                <View
-                    style={[
-                        styles.toastContainer,
-                        {
-                            backgroundColor: colors.surfaceElevated,
-                            borderColor:
-                                toast.type === 'success'
-                                    ? '#10B981'
-                                    : toast.type === 'error'
-                                    ? '#EF4444'
-                                    : accent.primary,
-                        },
-                    ]}
-                >
-                    {toast.type === 'success' && <CheckCircle2 size={20} color="#10B981" />}
-                    {toast.type === 'error' && <XCircle size={20} color="#EF4444" />}
-                    {toast.type === 'info' && <AlertCircle size={20} color={accent.primary as any} />}
-                    <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={[styles.toastTitle, { color: colors.textPrimary, fontSize: typography.bodyMedium.fontSize }]}>
-                            {toast.title}
-                        </Text>
-                        <Text style={[styles.toastMsg, { color: colors.textSecondary, fontSize: typography.caption.fontSize }]}>
-                            {toast.message}
-                        </Text>
-                    </View>
-                </View>
-            )}
         </SafeAreaView>
     );
 }

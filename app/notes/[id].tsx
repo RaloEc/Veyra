@@ -20,6 +20,7 @@ import {
     Pressable,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { toast } from '../../src/lib/toast';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import {
     ChevronLeft,
@@ -353,7 +354,7 @@ export default function NoteDetailAndEditScreen() {
             }, 80);
         } catch (err) {
             console.warn('[Mobile] Error resolviendo imagen para visor:', err);
-            Alert.alert('Error', 'No se pudo cargar la imagen privada.');
+            toast.error('No se pudo cargar la imagen privada.');
         }
     }, []);
 
@@ -1283,9 +1284,13 @@ export default function NoteDetailAndEditScreen() {
             });
             if (isEditMode) {
                 handleExitEditMode();
-                Alert.alert(
+                toast.info(
                     t('collaboration.view_only_title', { defaultValue: 'Solo lectura' }),
-                    t('collaboration.view_only_desc', { defaultValue: 'Tus permisos han sido actualizados a solo lectura por el propietario.' })
+                    {
+                        description: t('collaboration.view_only_desc', {
+                            defaultValue: 'Tus permisos han sido actualizados a solo lectura por el propietario.',
+                        }),
+                    }
                 );
             }
         }
@@ -1377,9 +1382,13 @@ export default function NoteDetailAndEditScreen() {
 
     const handleEnterEditMode = () => {
         if (!canEdit) {
-            Alert.alert(
+            toast.warning(
                 t('collaboration.view_only', { defaultValue: 'Solo lectura' }),
-                t('collaboration.view_only_desc', { defaultValue: 'Tienes permisos de solo lectura en esta nota.' })
+                {
+                    description: t('collaboration.view_only_desc', {
+                        defaultValue: 'Tienes permisos de solo lectura en esta nota.',
+                    }),
+                }
             );
             return;
         }
@@ -1476,7 +1485,9 @@ export default function NoteDetailAndEditScreen() {
             if (res.cancelled) return;
 
             if (res.emptySelection) {
-                Alert.alert('Google Drive', 'No se seleccionó ningún archivo en Google Drive.');
+                toast.info('Google Drive', {
+                    description: 'No se seleccionó ningún archivo en Google Drive.',
+                });
                 return;
             }
 
@@ -1510,11 +1521,14 @@ export default function NoteDetailAndEditScreen() {
 
             if (res.errors.length > 0) {
                 const firstErr = humanizeDriveAttachError(res.errors[0]);
-                Alert.alert(
+                toast.warning(
                     res.attachments.length > 0 ? 'Algunos archivos omitidos' : 'No se pudo adjuntar',
-                    res.errors.length === 1
-                        ? firstErr
-                        : `${res.errors.length} archivo(s) no se pudieron adjuntar: ${firstErr}`,
+                    {
+                        description:
+                            res.errors.length === 1
+                                ? firstErr
+                                : `${res.errors.length} archivo(s) no se pudieron adjuntar: ${firstErr}`,
+                    }
                 );
             }
         } catch (err: any) {
@@ -1536,7 +1550,7 @@ export default function NoteDetailAndEditScreen() {
                 return;
             }
             console.warn('[Notes] Error adjuntando desde Google Drive:', err);
-            Alert.alert('Google Drive', err?.message || 'No se pudo adjuntar desde Google Drive.');
+            toast.error(err?.message || 'No se pudo adjuntar desde Google Drive.');
         } finally {
             setIsAttachingDrive(false);
         }
@@ -1599,8 +1613,7 @@ export default function NoteDetailAndEditScreen() {
             });
         } catch (error) {
             console.error('Error exporting note to PDF:', error);
-            Alert.alert(
-                t('common.error', { defaultValue: 'Error' }),
+            toast.error(
                 t('notes.export_pdf_error', { defaultValue: 'No se pudo generar el documento PDF.' })
             );
         } finally {
@@ -3471,7 +3484,7 @@ export default function NoteDetailAndEditScreen() {
                                                     await new Promise(resolve => setTimeout(resolve, 180));
                                                 } catch (err) {
                                                     console.error('[Yjs Image Offline] Error guardando imagen localmente:', err);
-                                                    Alert.alert('Error', 'No se pudo guardar la imagen localmente.');
+                                                    toast.error('No se pudo guardar la imagen localmente.');
                                                 }
                                             }
                                         })();

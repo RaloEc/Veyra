@@ -82,13 +82,17 @@ export const useEventsStore = create<EventsState>((set, get) => ({
                 userId: input.userId || userId,
             });
 
-            // Programar notificación
-            const notifIds = await NotificationService.scheduleEventNotification(newEvent);
-            if (notifIds.length > 0) {
-                await EventService.updateEvent(newEvent.id, {
-                    notification_ids: JSON.stringify(notifIds),
-                });
-                newEvent.notification_ids = JSON.stringify(notifIds);
+            // Programar notificación (no debe abortar la creación si falla en runtime/permisos)
+            try {
+                const notifIds = await NotificationService.scheduleEventNotification(newEvent, useStore.getState().soundSettings);
+                if (notifIds.length > 0) {
+                    await EventService.updateEvent(newEvent.id, {
+                        notification_ids: JSON.stringify(notifIds),
+                    });
+                    newEvent.notification_ids = JSON.stringify(notifIds);
+                }
+            } catch (notifErr) {
+                console.warn('[useEventsStore] Failed to schedule event notification (event was still created):', notifErr);
             }
 
             // Recargar eventos
@@ -126,11 +130,15 @@ export const useEventsStore = create<EventsState>((set, get) => ({
             const updated = await EventService.getEventById(id);
 
             if (updated) {
-                const notifIds = await NotificationService.scheduleEventNotification(updated);
-                if (notifIds.length > 0) {
-                    await EventService.updateEvent(id, {
-                        notification_ids: JSON.stringify(notifIds),
-                    });
+                try {
+                    const notifIds = await NotificationService.scheduleEventNotification(updated, useStore.getState().soundSettings);
+                    if (notifIds.length > 0) {
+                        await EventService.updateEvent(id, {
+                            notification_ids: JSON.stringify(notifIds),
+                        });
+                    }
+                } catch (notifErr) {
+                    console.warn('[useEventsStore] Failed to reschedule event notification:', notifErr);
                 }
             }
 

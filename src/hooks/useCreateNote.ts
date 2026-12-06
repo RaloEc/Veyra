@@ -17,6 +17,7 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 import { getCollabColor, CollaborationService } from '../services/collaborationService';
 import { CollabRole } from '../types/db';
 import { getCollabContentHash, logCollabEvent, normalizeToEpochMs } from '../utils/collabLogger';
+import { toast } from '../lib/toast';
 
 export interface UseCreateNoteOptions {
     isEditMode?: boolean;
@@ -1689,7 +1690,7 @@ export function useCreateNote(
             }
         } catch (error) {
             console.error(error);
-            Alert.alert('Error', 'No se pudo guardar la nota.');
+            toast.error('No se pudo guardar la nota.');
         } finally {
             setIsLoading(false);
         }
@@ -1734,7 +1735,9 @@ export function useCreateNote(
             if (useCamera) {
                 const { status } = await ImagePicker.requestCameraPermissionsAsync();
                 if (status !== 'granted') {
-                    Alert.alert('Permiso denegado', 'Se requiere permiso para acceder a la cámara.');
+                    toast.warning('Permiso denegado', {
+                        description: 'Se requiere permiso para acceder a la cámara.',
+                    });
                     return;
                 }
                 result = await ImagePicker.launchCameraAsync({
@@ -1744,7 +1747,9 @@ export function useCreateNote(
             } else {
                 const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
                 if (status !== 'granted') {
-                    Alert.alert('Permiso denegado', 'Se requiere permiso para acceder a la galería.');
+                    toast.warning('Permiso denegado', {
+                        description: 'Se requiere permiso para acceder a la galería.',
+                    });
                     return;
                 }
                 result = await ImagePicker.launchImageLibraryAsync({
@@ -1760,7 +1765,7 @@ export function useCreateNote(
             return null;
         } catch (error) {
             console.error(error);
-            Alert.alert('Error', 'No se pudo adjuntar la imagen');
+            toast.error('No se pudo adjuntar la imagen');
             return null;
         }
     };
@@ -1818,7 +1823,7 @@ export function useCreateNote(
             }
         } catch (error) {
             console.error(error);
-            Alert.alert('Error', 'No se pudo adjuntar el archivo');
+            toast.error('No se pudo adjuntar el archivo');
         }
     };
 

@@ -27,6 +27,7 @@ import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 
 import { useVeyraTheme } from '../../theme/useVeyraTheme';
+import { toast } from '../../lib/toast';
 import { CalendarEvent, Reminder, BatchCollabItem } from '../../types/db';
 import { CollaborationService } from '../../services/collaborationService';
 import { useStore } from '../../store/useStore';
@@ -196,11 +197,13 @@ export function ShareEventsMorphCard({
             let rawInviteCode: string | undefined;
 
             if (!session?.user?.id) {
-                Alert.alert(
+                toast.info(
                     isEs ? 'Inicio de sesión requerido' : 'Login required',
-                    isEs
-                        ? 'Para compartir elementos con un enlace corto necesitas iniciar sesión en tu cuenta de Kuraly.'
-                        : 'To share items with a short link, please sign in to your Kuraly account.'
+                    {
+                        description: isEs
+                            ? 'Para compartir elementos con un enlace corto necesitas iniciar sesión en tu cuenta de Kuraly.'
+                            : 'To share items with a short link, please sign in to your Kuraly account.',
+                    }
                 );
                 setIsSharing(false);
                 return;
@@ -294,7 +297,7 @@ export function ShareEventsMorphCard({
             }
         } catch (err: any) {
             if (err?.message && !err.message.includes('dismissed')) {
-                Alert.alert('Error', err.message);
+                toast.error(err.message);
             }
         } finally {
             setIsSharing(false);

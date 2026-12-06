@@ -18,6 +18,7 @@ import {
     Pin,
     Sparkles,
 } from '@tamagui/lucide-icons';
+import { toast } from '../../lib/toast';
 import { useTranslation } from 'react-i18next';
 
 import { useVeyraTheme } from '../../theme/useVeyraTheme';
@@ -84,11 +85,14 @@ export function FolderCreateMorphCard({
         if (value) {
             const currentPinnedCount = folders.filter(f => f.is_pinned === 1 && f.id !== folderToEdit?.id).length;
             if (currentPinnedCount >= 3) {
-                Alert.alert(
+                toast.warning(
                     language === 'es' ? 'Límite alcanzado' : 'Limit reached',
-                    language === 'es'
-                        ? 'Solo puedes fijar un máximo de 3 carpetas en el acceso rápido. Desfija otra para agregar esta.'
-                        : 'You can only pin up to 3 folders in quick access. Unpin another one first.'
+                    {
+                        description:
+                            language === 'es'
+                                ? 'Solo puedes fijar un máximo de 3 carpetas en el acceso rápido. Desfija otra para agregar esta.'
+                                : 'You can only pin up to 3 folders in quick access. Unpin another one first.',
+                    }
                 );
                 return;
             }
@@ -99,9 +103,14 @@ export function FolderCreateMorphCard({
     const handleSave = async () => {
         const trimmed = name.trim();
         if (!trimmed) {
-            Alert.alert(
+            toast.warning(
                 language === 'es' ? 'Nombre requerido' : 'Name required',
-                language === 'es' ? 'Por favor escribe un nombre para la carpeta.' : 'Please enter a folder name.'
+                {
+                    description:
+                        language === 'es'
+                            ? 'Por favor escribe un nombre para la carpeta.'
+                            : 'Please enter a folder name.',
+                }
             );
             return;
         }
@@ -124,8 +133,7 @@ export function FolderCreateMorphCard({
             onClose();
         } catch (error) {
             console.error('[FolderCreateMorphCard] Error guardando carpeta:', error);
-            Alert.alert(
-                language === 'es' ? 'Error' : 'Error',
+            toast.error(
                 language === 'es' ? 'No se pudo guardar la carpeta.' : 'Could not save the folder.'
             );
         } finally {

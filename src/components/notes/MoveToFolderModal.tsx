@@ -16,6 +16,7 @@ import { useStore } from '../../store/useStore';
 import { Folder } from '../../types/db';
 import { FolderIconRenderer } from './FolderIconRenderer';
 import { VeyraSurface } from '../ui';
+import { toast } from '../../lib/toast';
 
 interface MoveToFolderModalProps {
     visible: boolean;
@@ -100,11 +101,14 @@ export const MoveToFolderModal: React.FC<MoveToFolderModalProps> = ({
 
     const handleSelect = async (folderId: string | null) => {
         if (type === 'folder' && folderId && invalidTargetFolderIds.has(folderId)) {
-            Alert.alert(
+            toast.warning(
                 language === 'es' ? 'Acción no permitida' : 'Action not allowed',
-                language === 'es'
-                    ? 'No puedes mover una carpeta dentro de sí misma o de una de sus subcarpetas.'
-                    : 'You cannot move a folder into itself or one of its subfolders.'
+                {
+                    description:
+                        language === 'es'
+                            ? 'No puedes mover una carpeta dentro de sí misma o de una de sus subcarpetas.'
+                            : 'You cannot move a folder into itself or one of its subfolders.',
+                }
             );
             return;
         }

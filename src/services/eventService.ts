@@ -1,5 +1,5 @@
-import { getDB } from '../db';
-import { CalendarEvent, Reminder } from '../types/db';
+import { getDB, migrateEventsSchema } from '../db';
+import { CalendarEvent, Reminder, ControlLevel } from '../types/db';
 export type { CalendarEvent } from '../types/db';
 import * as Crypto from 'expo-crypto';
 import { startOfDay, endOfDay, isSameDay, format } from 'date-fns';
@@ -32,6 +32,7 @@ export interface CreateEventInput {
     notificationOffsetMin?: number;
     notificationOffsets?: string; // JSON array of numbers, e.g. "[5, 15, 1440]"
     notificationIds?: string;
+    controlLevel?: ControlLevel;
     noteId?: string | null;
     folderId?: string | null;
     tags?: string; // JSON array of string tags, e.g. '["clase"]'
@@ -91,6 +92,7 @@ export const EventService = {
 
         const recurrenceRule = input.recurrenceRule || input.repeatRule || null;
         const isBirthdayLike = input.isBirthdayLike ? 1 : 0;
+        const controlLevel: ControlLevel = input.controlLevel === 'critical' ? 'critical' : 'normal';
 
         const newEvent: CalendarEvent = {
             id,
@@ -112,6 +114,7 @@ export const EventService = {
             notification_offset_min: input.notificationOffsetMin !== undefined ? input.notificationOffsetMin : 15,
             notification_offsets: initialOffsets,
             notification_ids: input.notificationIds || undefined,
+            control_level: controlLevel,
             note_id: input.noteId || null,
             folder_id: input.folderId || null,
             tags: input.tags || undefined,
@@ -121,42 +124,54 @@ export const EventService = {
             deleted: 0,
         };
 
-        await db.runAsync(
-            `INSERT INTO events (
+        const insertSql = `INSERT INTO events (
                 id, user_id, title, description, category_id,
                 start_time_ms, end_time_ms, is_all_day, all_day_date, timezone,
                 repeat_rule, recurrence_rule, recurrence_parent_id, is_birthday_like,
                 location, color, notification_offset_min, notification_offsets, notification_ids,
-                note_id, folder_id, tags, created_at_ms, updated_at_ms, last_modified_ms, deleted
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-            [
-                id,
-                input.userId || null,
-                newEvent.title,
-                newEvent.description || null,
-                newEvent.category_id || null,
-                newEvent.start_time_ms,
-                newEvent.end_time_ms,
-                newEvent.is_all_day ? 1 : 0,
-                newEvent.all_day_date || null,
-                newEvent.timezone || null,
-                newEvent.repeat_rule || null,
-                newEvent.recurrence_rule || null,
-                newEvent.recurrence_parent_id || null,
-                newEvent.is_birthday_like ? 1 : 0,
-                newEvent.location || null,
-                newEvent.color || null,
-                newEvent.notification_offset_min ?? null,
-                newEvent.notification_offsets || null,
-                newEvent.notification_ids || null,
-                newEvent.note_id || null,
-                newEvent.folder_id || null,
-                newEvent.tags || null,
-                now,
-                now,
-                now,
-            ]
-        );
+                control_level, note_id, folder_id, tags, created_at_ms, updated_at_ms, last_modified_ms, deleted
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`;
+        const insertParams = [
+            id,
+            input.userId || null,
+            newEvent.title,
+            newEvent.description || null,
+            newEvent.category_id || null,
+            newEvent.start_time_ms,
+            newEvent.end_time_ms,
+            newEvent.is_all_day ? 1 : 0,
+            newEvent.all_day_date || null,
+            newEvent.timezone || null,
+            newEvent.repeat_rule || null,
+            newEvent.recurrence_rule || null,
+            newEvent.recurrence_parent_id || null,
+            newEvent.is_birthday_like ? 1 : 0,
+            newEvent.location || null,
+            newEvent.color || null,
+            newEvent.notification_offset_min ?? null,
+            newEvent.notification_offsets || null,
+            newEvent.notification_ids || null,
+            controlLevel,
+            newEvent.note_id || null,
+            newEvent.folder_id || null,
+            newEvent.tags || null,
+            now,
+            now,
+            now,
+        ];
+
+        try {
+            await db.runAsync(insertSql, insertParams);
+        } catch (insertErr: any) {
+            const msg = String(insertErr?.message || insertErr || '');
+            if (msg.includes('no column') || msg.includes('has no column')) {
+                console.warn('[EventService] Columna faltante detectada al insertar evento, ejecutando migrateEventsSchema...');
+                await migrateEventsSchema(db);
+                await db.runAsync(insertSql, insertParams);
+            } else {
+                throw insertErr;
+            }
+        }
 
         // Guardar tags en el sistema transversal de tags
         const tagsToSave = input.tagNames || (input.tags ? JSON.parse(input.tags) : []);
@@ -515,7 +530,13 @@ export function isEventOccurringOnDate(event: CalendarEvent, targetDate: Date): 
     const startOfDay = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
     const endOfDay = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
 
-    if (!event.repeat_rule || event.repeat_rule === 'none' || event.repeat_rule === 'null') {
+    const hasRepeatRule = Boolean(event.repeat_rule && event.repeat_rule !== 'none' && event.repeat_rule !== 'null');
+    const hasRecurrenceRule = Boolean(event.recurrence_rule && event.recurrence_rule !== 'none' && event.recurrence_rule !== 'null');
+
+    if (!hasRepeatRule && !hasRecurrenceRule) {
+        if ((event.is_all_day === 1 || event.is_all_day === true) && event.all_day_date && /^\d{4}-\d{2}-\d{2}$/.test(event.all_day_date)) {
+            return event.all_day_date === format(d, 'yyyy-MM-dd');
+        }
         const evStart = new Date(event.start_time_ms);
         return evStart.getFullYear() === d.getFullYear() &&
             evStart.getMonth() === d.getMonth() &&

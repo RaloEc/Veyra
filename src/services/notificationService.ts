@@ -514,7 +514,10 @@ export const NotificationService = {
     /**
      * Programa una notificación amigable y puntual para un evento de calendario.
      */
-    async scheduleEventNotification(event: CalendarEvent): Promise<string[]> {
+    async scheduleEventNotification(
+        event: CalendarEvent,
+        soundSettings?: { normal?: string; critical?: string }
+    ): Promise<string[]> {
         let offsets: number[] = [];
         if (event.notification_offsets) {
             try {
@@ -567,7 +570,14 @@ export const NotificationService = {
                 }
 
                 try {
-                    const channelId = await this.ensureChannel('normal', DEFAULT_SOUND_SETTINGS.normal);
+                    const level: ControlLevel = event.control_level === 'critical' ? 'critical' : 'normal';
+                    const soundFile = level === 'critical'
+                        ? (soundSettings?.critical || DEFAULT_SOUND_SETTINGS.critical)
+                        : (soundSettings?.normal || DEFAULT_SOUND_SETTINGS.normal);
+                    const channelId = await this.ensureChannel(level, soundFile);
+                    const vibrationPattern = level === 'critical'
+                        ? [0, 800, 300, 800, 300, 800, 300, 1000]
+                        : [0, 300, 200, 300];
                     const startTimeFormatted = format(new Date(occ.startMs), 'HH:mm');
                     const endTimeFormatted = format(new Date(occ.endMs), 'HH:mm');
 
@@ -601,8 +611,14 @@ export const NotificationService = {
                                 noteId: event.note_id || undefined,
                                 url: `kuraly://event/${event.id}`,
                             },
-                            sound: DEFAULT_SOUND_SETTINGS.normal,
-                            priority: Notifications.AndroidNotificationPriority.HIGH,
+                            sound: soundFile,
+                            vibrate: vibrationPattern,
+                            priority: level === 'critical'
+                                ? Notifications.AndroidNotificationPriority.MAX
+                                : Notifications.AndroidNotificationPriority.HIGH,
+                            interruptionLevel: (level === 'critical' ? 'critical' : 'active') as any,
+                            sticky: level === 'critical',
+                            autoDismiss: level !== 'critical',
                         },
                         trigger: {
                             type: Notifications.SchedulableTriggerInputTypes.DATE,

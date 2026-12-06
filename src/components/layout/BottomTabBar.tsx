@@ -17,6 +17,7 @@ import {
     BackHandler,
 } from 'react-native';
 import { AudioModule, RecordingPresets } from 'expo-audio';
+import { toast } from '../../lib/toast';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -1137,9 +1138,9 @@ function BottomTabBarComponent() {
 
     const handlePickImage = async () => {
         if (pendingAttachments.length >= 3) {
-            Alert.alert(
+            toast.warning(
                 language === 'es' ? 'Límite de adjuntos' : 'Attachment limit',
-                language === 'es' ? 'Puedes adjuntar un máximo de 3 archivos.' : 'You can attach up to 3 files.'
+                { description: language === 'es' ? 'Puedes adjuntar un máximo de 3 archivos.' : 'You can attach up to 3 files.' }
             );
             return;
         }
@@ -1148,9 +1149,9 @@ function BottomTabBarComponent() {
         try {
             const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
             if (status !== 'granted') {
-                Alert.alert(
+                toast.warning(
                     language === 'es' ? 'Permiso requerido' : 'Permission needed',
-                    language === 'es' ? 'Necesitamos acceso a tus fotos para analizar el documento o horario.' : 'We need photo access to analyze the document or schedule.'
+                    { description: language === 'es' ? 'Necesitamos acceso a tus fotos para analizar el documento o horario.' : 'We need photo access to analyze the document or schedule.' }
                 );
                 return;
             }
@@ -1192,8 +1193,7 @@ function BottomTabBarComponent() {
             }
         } catch (err: any) {
             console.warn('[BottomTabBar] Image pick error:', err);
-            Alert.alert(
-                language === 'es' ? 'Error' : 'Error',
+            toast.error(
                 language === 'es' ? 'No se pudo cargar la imagen seleccionada.' : 'Could not load selected image.'
             );
         }
@@ -1201,9 +1201,9 @@ function BottomTabBarComponent() {
 
     const handleTakePhoto = async () => {
         if (pendingAttachments.length >= 3) {
-            Alert.alert(
+            toast.warning(
                 language === 'es' ? 'Límite de adjuntos' : 'Attachment limit',
-                language === 'es' ? 'Puedes adjuntar un máximo de 3 archivos.' : 'You can attach up to 3 files.'
+                { description: language === 'es' ? 'Puedes adjuntar un máximo de 3 archivos.' : 'You can attach up to 3 files.' }
             );
             return;
         }
@@ -1212,9 +1212,9 @@ function BottomTabBarComponent() {
         try {
             const { status } = await ImagePicker.requestCameraPermissionsAsync();
             if (status !== 'granted') {
-                Alert.alert(
+                toast.warning(
                     language === 'es' ? 'Permiso requerido' : 'Permission needed',
-                    language === 'es' ? 'Necesitamos acceso a tu cámara para fotografiar el documento o horario.' : 'We need camera access to capture the document or schedule.'
+                    { description: language === 'es' ? 'Necesitamos acceso a tu cámara para fotografiar el documento o horario.' : 'We need camera access to capture the document or schedule.' }
                 );
                 return;
             }
@@ -1250,8 +1250,7 @@ function BottomTabBarComponent() {
             }
         } catch (err: any) {
             console.warn('[BottomTabBar] Camera capture error:', err);
-            Alert.alert(
-                language === 'es' ? 'Error' : 'Error',
+            toast.error(
                 language === 'es' ? 'No se pudo capturar la foto.' : 'Could not take photo.'
             );
         }
@@ -1259,9 +1258,9 @@ function BottomTabBarComponent() {
 
     const handlePickDocument = async () => {
         if (pendingAttachments.length >= 3) {
-            Alert.alert(
+            toast.warning(
                 language === 'es' ? 'Límite de adjuntos' : 'Attachment limit',
-                language === 'es' ? 'Puedes adjuntar un máximo de 3 archivos.' : 'You can attach up to 3 files.'
+                { description: language === 'es' ? 'Puedes adjuntar un máximo de 3 archivos.' : 'You can attach up to 3 files.' }
             );
             return;
         }
@@ -1303,8 +1302,7 @@ function BottomTabBarComponent() {
             }
         } catch (err: any) {
             console.warn('[BottomTabBar] Document pick error:', err);
-            Alert.alert(
-                language === 'es' ? 'Error' : 'Error',
+            toast.error(
                 language === 'es' ? 'No se pudo cargar el documento.' : 'Could not load document.'
             );
         }
@@ -1765,11 +1763,13 @@ function BottomTabBarComponent() {
             const permission = await AudioModule.requestRecordingPermissionsAsync();
             if (!permission.granted) {
                 recordBtnScale.value = withSpring(1);
-                Alert.alert(
+                toast.warning(
                     language === 'es' ? 'Permiso de Micrófono' : 'Microphone Permission',
-                    language === 'es'
-                        ? 'Kuraly requiere acceso al micrófono para registrar notas o recordatorios por voz.'
-                        : 'Kuraly requires microphone access to record voice reminders.'
+                    {
+                        description: language === 'es'
+                            ? 'Kuraly requiere acceso al micrófono para registrar notas o recordatorios por voz.'
+                            : 'Kuraly requires microphone access to record voice reminders.',
+                    }
                 );
                 return;
             }
@@ -1785,8 +1785,7 @@ function BottomTabBarComponent() {
             console.error('[Voice] Error al iniciar grabación fallback:', err);
             recordBtnScale.value = withSpring(1);
             setIsRecording(false);
-            Alert.alert(
-                language === 'es' ? 'Error de Grabación' : 'Recording Error',
+            toast.error(
                 language === 'es'
                     ? 'No se pudo iniciar la grabación de audio en el dispositivo.'
                     : 'Could not start audio recording on this device.'
@@ -1876,11 +1875,13 @@ function BottomTabBarComponent() {
             console.error('[Voice] Error o timeout en audio fallback:', err);
             setInputPrompt('');
             if (err?.message === 'TIMEOUT') {
-                Alert.alert(
+                toast.error(
                     language === 'es' ? 'Tiempo de espera agotado' : 'Timeout',
-                    language === 'es'
-                        ? 'El análisis de audio tardó demasiado en responder en la nube.'
-                        : 'Audio analysis took too long in the cloud.'
+                    {
+                        description: language === 'es'
+                            ? 'El análisis de audio tardó demasiado en responder en la nube.'
+                            : 'Audio analysis took too long in the cloud.',
+                    }
                 );
             }
         }

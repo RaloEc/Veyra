@@ -15,6 +15,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import { toast } from '../src/lib/toast';
 import {
     Bell,
     Moon,
@@ -192,19 +193,19 @@ export default function SettingsScreen() {
         setShowAddWidgetModal(false);
         const success = await widget.action();
         if (success) {
-            Alert.alert(
-                widget.title,
-                language === 'es'
-                    ? 'Sigue las instrucciones del sistema en tu pantalla para anclar el widget.'
-                    : 'Follow the system prompt to place the widget on your home screen.'
-            );
+            toast.info(widget.title, {
+                description:
+                    language === 'es'
+                        ? 'Sigue las instrucciones del sistema en tu pantalla para anclar el widget.'
+                        : 'Follow the system prompt to place the widget on your home screen.',
+            });
         } else {
-            Alert.alert(
-                widget.title,
-                language === 'es'
-                    ? 'Puedes añadirlo manteniendo pulsada la pantalla de inicio y buscando Kuraly.'
-                    : 'You can add it by long-pressing your home screen and searching for Kuraly.'
-            );
+            toast.info(widget.title, {
+                description:
+                    language === 'es'
+                        ? 'Puedes añadirlo manteniendo pulsada la pantalla de inicio y buscando Kuraly.'
+                        : 'You can add it by long-pressing your home screen and searching for Kuraly.',
+            });
         }
     };
 
@@ -1168,11 +1169,14 @@ export default function SettingsScreen() {
                                     await updateTodayWidget();
                                     const success = await WidgetService.syncAll();
                                     if (success) {
-                                        Alert.alert(
+                                        toast.success(
                                             language === 'es' ? 'Widgets actualizados' : 'Widgets updated',
-                                            language === 'es'
-                                                ? 'La agenda, las notas y las carpetas de los widgets se han sincronizado con éxito.'
-                                                : 'Widget agenda, notes, and folders have been synced successfully.'
+                                            {
+                                                description:
+                                                    language === 'es'
+                                                        ? 'La agenda, las notas y las carpetas de los widgets se han sincronizado con éxito.'
+                                                        : 'Widget agenda, notes, and folders have been synced successfully.',
+                                            }
                                         );
                                     }
                                 }}

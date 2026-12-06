@@ -8,6 +8,7 @@ import { ComplianceService } from '../services/complianceService';
 import { WidgetService, registerWidgetStoreCallbacks } from '../services/widgetService';
 import { updateTodayWidget, updateWidgetTheme } from '../widgets/widgetUpdater';
 import { CollaborationService } from '../services/collaborationService';
+import { triggerReminderCompletionCelebration } from '../services/celebrationService';
 import { SyncService, registerSyncStoreHandlers } from '../services/syncService';
 import { TagService, registerTagsChangedListener } from '../services/TagService';
 import { supabase } from '../lib/supabase';
@@ -193,11 +194,10 @@ export const useStore = create<AppState>()(
             },
 
             addReminder: async (title, dueDate, controlLevel, description, repeatRule, attachments, links, subtasks, eventId, offsetMinutes, tagNames) => {
-                const isPremium = get().isPremium;
                 const activeCount = get().reminders.filter(r => r.status === 'pending').length;
-                if (!isPremium && activeCount >= 5) {
+                if (activeCount >= 100) {
                     set({});
-                    alert("Has alcanzado el límite de 5 recordatorios activos gratuitos. Pásate a Premium para crear recordatorios ilimitados.");
+                    alert("Has alcanzado el límite de seguridad de 100 recordatorios activos. Completa o elimina algunos para seguir creando.");
                     return;
                 }
                 try {
@@ -229,6 +229,21 @@ export const useStore = create<AppState>()(
                     }
                     if (!reminder) return;
                     if (reminder.is_shared === 1 && reminder.shared_role === 'viewer') return;
+
+                    // Celebración visual y sonora al completar (grand finale si era la última tarea pendiente de hoy)
+                    const nowMs = Date.now();
+                    const todayEnd = new Date();
+                    todayEnd.setHours(23, 59, 59, 999);
+                    const todayEndMs = todayEnd.getTime();
+                    const pendingToday = get().reminders.filter((r) => {
+                        if (r.status === 'completed') return false;
+                        const effectiveDue =
+                            r.snooze_until_ms && r.snooze_until_ms > nowMs ? r.snooze_until_ms : r.due_date_ms;
+                        return effectiveDue <= todayEndMs;
+                    });
+                    const allTodayCompleted =
+                        pendingToday.length === 1 && pendingToday[0].id === id;
+                    triggerReminderCompletionCelebration({ allTodayCompleted });
 
                     // Limpiar inmediatamente notificaciones de la barra (tanto nativas como de expo)
                     const storedIds = safeParseArray(reminder.notification_ids);
@@ -831,16 +846,20 @@ export const useStore = create<AppState>()(
                 const email = session?.user?.email ?? null;
                 const prevUserId = get().session?.user?.id;
                 const newUserId = session?.user?.id;
-                const sameUser = Boolean(prevUserId && prevUserId === newUserId);
+                const prevEmail = get().userEmail;
+                const sameUser = Boolean(
+                    (prevUserId && prevUserId === newUserId) ||
+                    (!prevUserId && prevEmail && email && prevEmail.toLowerCase() === email.toLowerCase())
+                );
                 set({
                     session,
                     userEmail: email,
-                    // En TOKEN_REFRESHED / USER_UPDATED del mismo usuario no resetear el estado premium
+                    // En TOKEN_REFRESHED / USER_UPDATED o re-hidratación del mismo usuario no resetear el estado premium
                     isPremium: sameUser ? get().isPremium : false,
                 });
 
-                // Registrar push token solo cuando cambia el usuario (login), no en cada evento de auth
-                if (newUserId && !sameUser) {
+                // Registrar push token cuando se establece o cambia el usuario autenticado
+                if (newUserId && prevUserId !== newUserId) {
                     NotificationService.registerPushToken(newUserId).catch(err => {
                         console.warn('[useStore] Error registering push token on session change:', err);
                     });

@@ -142,6 +142,7 @@ export interface CalendarEvent {
     notification_offset_min?: number; // Minutos antes de iniciar (ej. 0, 5, 10, 15, 30, 60, o null)
     notification_offsets?: string; // JSON array of numbers, e.g. "[5, 15, 1440]"
     notification_ids?: string; // JSON array of string notification IDs
+    control_level?: ControlLevel; // Nivel de prioridad del aviso ('normal' | 'critical')
     note_id?: string | null; // UUID de la nota vinculada
     folder_id?: string | null; // UUID de la carpeta/cuaderno vinculado al evento
     tags?: string; // JSON array of string tags, e.g. '["clase", "universidad"]'

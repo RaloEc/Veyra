@@ -27,6 +27,7 @@ import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 
 import { useVeyraTheme } from '../../theme/useVeyraTheme';
+import { toast } from '../../lib/toast';
 import { VeyraSurface } from '../ui/VeyraSurface';
 import { VeyraButton } from '../ui/VeyraButton';
 import { CalendarEvent } from '../../types/db';
@@ -131,11 +132,13 @@ export function ShareEventsModal({
             let rawInviteCode: string | undefined;
 
             if (!session?.user?.id) {
-                Alert.alert(
+                toast.info(
                     isEs ? 'Inicio de sesión requerido' : 'Login required',
-                    isEs
-                        ? 'Para compartir eventos con un enlace corto necesitas iniciar sesión en tu cuenta de Kuraly.'
-                        : 'To share events with a short link, please sign in to your Kuraly account.'
+                    {
+                        description: isEs
+                            ? 'Para compartir eventos con un enlace corto necesitas iniciar sesión en tu cuenta de Kuraly.'
+                            : 'To share events with a short link, please sign in to your Kuraly account.',
+                    }
                 );
                 setIsSharing(false);
                 return;
@@ -188,7 +191,7 @@ export function ShareEventsModal({
             onClose();
         } catch (err: any) {
             if (err?.message && !err.message.includes('dismissed')) {
-                Alert.alert('Error', err.message);
+                toast.error(err.message);
             }
         } finally {
             setIsSharing(false);

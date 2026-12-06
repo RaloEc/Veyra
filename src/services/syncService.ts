@@ -290,16 +290,20 @@ export const SyncService = {
             }
         }
 
+        // Sincronizar siempre el estado PRO real desde profiles cuando la consulta remota responde
+        if (remoteProfile) {
+            if (remoteProfile.is_premium !== undefined) {
+                store.setPremium(Boolean(remoteProfile.is_premium));
+            } else {
+                store.setPremium(false);
+            }
+        }
+
         if (isInitialLogin) {
             // Si es login inicial, restaurar los ajustes desde la nube
             if (remoteProfile) {
                 if (remoteProfile.default_control_level) {
                     store.setDefaultControlLevel(normalizeControlLevel(remoteProfile.default_control_level));
-                }
-                if (remoteProfile?.is_premium !== undefined) {
-                    store.setPremium(Boolean(remoteProfile.is_premium));
-                } else {
-                    store.setPremium(false);
                 }
                 if (remoteProfile.onboarding_completed) {
                     syncStoreHandlers.setMainStoreState?.({ onboardingCompleted: true });
@@ -1062,8 +1066,8 @@ export const SyncService = {
         // 5a. Propios: batch upsert seguro (el usuario es propietario de user_id)
         if (toUpsertRemoteOwn.length > 0) {
             let { error: upsertErr } = await supabase.from('events').upsert(toUpsertRemoteOwn, { onConflict: 'id' });
-            if (upsertErr && (upsertErr.message?.includes('tags') || upsertErr.message?.includes('is_all_day') || upsertErr.message?.includes('folder_id') || upsertErr.code === 'PGRST204')) {
-                const fallback = toUpsertRemoteOwn.map(({ tags, is_all_day, all_day_date, timezone, recurrence_rule, recurrence_parent_id, is_birthday_like, category_id, folder_id, ...rest }) => rest);
+            if (upsertErr && (upsertErr.message?.includes('tags') || upsertErr.message?.includes('is_all_day') || upsertErr.message?.includes('folder_id') || upsertErr.message?.includes('control_level') || upsertErr.code === 'PGRST204')) {
+                const fallback = toUpsertRemoteOwn.map(({ tags, is_all_day, all_day_date, timezone, recurrence_rule, recurrence_parent_id, is_birthday_like, category_id, folder_id, control_level, ...rest }) => rest);
                 const { error: retryErr } = await supabase.from('events').upsert(fallback, { onConflict: 'id' });
                 if (retryErr) throw retryErr;
             } else if (upsertErr) {
@@ -1083,8 +1087,8 @@ export const SyncService = {
                 .update(updateFields)
                 .eq('id', local.id);
 
-            if (updateErr && (updateErr.message?.includes('tags') || updateErr.message?.includes('is_all_day') || updateErr.message?.includes('folder_id') || updateErr.code === 'PGRST204')) {
-                const { tags, is_all_day, all_day_date, timezone, recurrence_rule, recurrence_parent_id, is_birthday_like, category_id, folder_id, ...fallbackFields } = updateFields;
+            if (updateErr && (updateErr.message?.includes('tags') || updateErr.message?.includes('is_all_day') || updateErr.message?.includes('folder_id') || updateErr.message?.includes('control_level') || updateErr.code === 'PGRST204')) {
+                const { tags, is_all_day, all_day_date, timezone, recurrence_rule, recurrence_parent_id, is_birthday_like, category_id, folder_id, control_level, ...fallbackFields } = updateFields;
                 const { error: retryErr } = await supabase
                     .from('events')
                     .update(fallbackFields)
@@ -1186,6 +1190,7 @@ export const SyncService = {
             recurrence_parent_id: local.recurrence_parent_id || null,
             is_birthday_like: (local.is_birthday_like === 1 || (local.is_birthday_like as any) === true) ? true : false,
             category_id: local.category_id || null,
+            control_level: local.control_level === 'critical' ? 'critical' : 'normal',
         };
     },
 
@@ -1257,16 +1262,17 @@ export const SyncService = {
             remote.recurrence_parent_id || null,
             (remote.is_birthday_like === 1 || remote.is_birthday_like === true) ? 1 : 0,
             remote.category_id || null,
+            remote.control_level === 'critical' ? 'critical' : 'normal',
         ];
 
         if (existing) {
             await db.runAsync(
-                `UPDATE events SET user_id=?, title=?, description=?, start_time_ms=?, end_time_ms=?, repeat_rule=?, location=?, color=?, notification_offset_min=?, notification_offsets=?, notification_ids=?, note_id=?, folder_id=?, tags=?, created_at_ms=?, updated_at_ms=?, last_modified_ms=?, deleted=?, is_shared=?, shared_owner_id=?, is_all_day=?, all_day_date=?, timezone=?, recurrence_rule=?, recurrence_parent_id=?, is_birthday_like=?, category_id=? WHERE id=?`,
+                `UPDATE events SET user_id=?, title=?, description=?, start_time_ms=?, end_time_ms=?, repeat_rule=?, location=?, color=?, notification_offset_min=?, notification_offsets=?, notification_ids=?, note_id=?, folder_id=?, tags=?, created_at_ms=?, updated_at_ms=?, last_modified_ms=?, deleted=?, is_shared=?, shared_owner_id=?, is_all_day=?, all_day_date=?, timezone=?, recurrence_rule=?, recurrence_parent_id=?, is_birthday_like=?, category_id=?, control_level=? WHERE id=?`,
                 [...params.slice(1), remote.id]
             );
         } else {
             await db.runAsync(
-                `INSERT INTO events (id, user_id, title, description, start_time_ms, end_time_ms, repeat_rule, location, color, notification_offset_min, notification_offsets, notification_ids, note_id, folder_id, tags, created_at_ms, updated_at_ms, last_modified_ms, deleted, is_shared, shared_owner_id, is_all_day, all_day_date, timezone, recurrence_rule, recurrence_parent_id, is_birthday_like, category_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                `INSERT INTO events (id, user_id, title, description, start_time_ms, end_time_ms, repeat_rule, location, color, notification_offset_min, notification_offsets, notification_ids, note_id, folder_id, tags, created_at_ms, updated_at_ms, last_modified_ms, deleted, is_shared, shared_owner_id, is_all_day, all_day_date, timezone, recurrence_rule, recurrence_parent_id, is_birthday_like, category_id, control_level) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 params
             );
         }

@@ -72,6 +72,7 @@ import { looksLikeBirthday } from '../../src/utils/birthdayDetector';
 import { getDeviceTimezone, makeZonedDateMs } from '../../src/services/recurrence/recurrenceEngine';
 import { ReminderService } from '../../src/services/reminderService';
 import { parseInitialDate } from '../../src/hooks/useCreateReminder';
+import { toast } from '../../src/lib/toast';
 
 const EVENT_COLORS = [
     { label: 'Azul', color: '#3B82F6' },
@@ -220,9 +221,12 @@ export default function CreateOrEditEventScreen() {
     });
     const [feb29Policy, setFeb29Policy] = useState<'feb28' | 'mar01' | 'skip'>('feb28');
     const [linkedReminders, setLinkedReminders] = useState<Reminder[]>([]);
-    const [controlLevel, setControlLevel] = useState<ControlLevel>('normal');
+    const [controlLevel, setControlLevel] = useState<ControlLevel>(
+        existingEvent?.control_level === 'critical' ? 'critical' : 'normal'
+    );
     const [isRecurringDeleteModalVisible, setIsRecurringDeleteModalVisible] = useState(false);
     const [isShareModalVisible, setIsShareModalVisible] = useState(false);
+    const [isSaving, setIsSaving] = useState(false);
 
     // Carga de fallback desde SQLite o Supabase si el evento no está en el store en memoria
     useEffect(() => {
@@ -312,15 +316,23 @@ export default function CreateOrEditEventScreen() {
     const [startTime, setStartTime] = useState<Date>(() => {
         if (existingEvent) return new Date(existingEvent.start_time_ms);
         const d = new Date(initialBaseDate);
-        d.setMinutes(0, 0, 0);
-        d.setHours(d.getHours() + 1);
+        const h = d.getHours();
+        if (h >= 23) {
+            d.setHours(22, 0, 0, 0);
+        } else {
+            d.setHours(h + 1, 0, 0, 0);
+        }
         return d;
     });
     const [endTime, setEndTime] = useState<Date>(() => {
         if (existingEvent) return new Date(existingEvent.end_time_ms);
         const d = new Date(initialBaseDate);
-        d.setMinutes(0, 0, 0);
-        d.setHours(d.getHours() + 2);
+        const h = d.getHours();
+        if (h >= 22) {
+            d.setHours(23, 59, 0, 0);
+        } else {
+            d.setHours(h + 2, 0, 0, 0);
+        }
         return d;
     });
 
@@ -354,6 +366,7 @@ export default function CreateOrEditEventScreen() {
         setDescription(existingEvent.description || '');
         setLocation(existingEvent.location || '');
         setSelectedColor(existingEvent.color || EVENT_COLORS[0].color);
+        setControlLevel(existingEvent.control_level === 'critical' ? 'critical' : 'normal');
         if (existingEvent.note_id) setLinkedNoteId(existingEvent.note_id);
         if (existingEvent.folder_id) setLinkedFolderId(existingEvent.folder_id);
         if (existingEvent.tags) {
@@ -517,7 +530,7 @@ export default function CreateOrEditEventScreen() {
         const newNote = await addNote(defaultTitle, '', undefined, undefined, false, linkedFolderId);
         if (newNote?.id) {
             setLinkedNoteId(newNote.id);
-            Alert.alert('Nota Creada', `Se ha creado y vinculado la nota "${defaultTitle}".`);
+            toast.success('Nota creada y vinculada', { description: defaultTitle });
         }
     };
 
@@ -526,7 +539,7 @@ export default function CreateOrEditEventScreen() {
         const newFolder = await createFolder(defaultFolderName, 'folder', selectedColor, false, null);
         if (newFolder?.id) {
             setLinkedFolderId(newFolder.id);
-            Alert.alert('Carpeta Creada', `Se ha creado y vinculado la carpeta "${defaultFolderName}".`);
+            toast.success('Carpeta creada y vinculada', { description: defaultFolderName });
         }
     };
 
@@ -553,7 +566,8 @@ export default function CreateOrEditEventScreen() {
                 Boolean(existingEvent.folder_id) ||
                 Boolean(existingEvent.description && existingEvent.description.trim().length > 0) ||
                 Boolean(existingEvent.notification_offsets && existingEvent.notification_offsets !== '[]') ||
-                Boolean(existingEvent.notification_offset_min);
+                Boolean(existingEvent.notification_offset_min) ||
+                existingEvent.control_level === 'critical';
             if (hasAdvanced) {
                 setIsAdvancedOpen(true);
             }
@@ -561,8 +575,9 @@ export default function CreateOrEditEventScreen() {
     }, [existingEvent]);
 
     const handleSave = async () => {
+        if (isSaving) return;
         if (!title.trim()) {
-            Alert.alert('Título requerido', 'Por favor ingresa un título para el evento.');
+            toast.warning('Título requerido', { description: 'Por favor ingresa un título para el evento.' });
             return;
         }
 
@@ -584,120 +599,141 @@ export default function CreateOrEditEventScreen() {
             end.setHours(endTime.getHours(), endTime.getMinutes(), 0, 0);
 
             if (end.getTime() <= start.getTime()) {
-                Alert.alert('Horario no válido', 'La hora de finalización debe ser posterior a la hora de inicio.');
+                toast.warning('Horario no válido', {
+                    description: 'La hora de finalización debe ser posterior a la hora de inicio.',
+                });
                 return;
             }
             startTimeMs = start.getTime();
             endTimeMs = end.getTime();
         }
 
-        let recurrenceRuleObj: any = null;
-        if (extendedRecurrenceType === 'daily') {
-            recurrenceRuleObj = { type: 'daily', interval: 1 };
-        } else if (extendedRecurrenceType === 'weekly') {
-            recurrenceRuleObj = { type: 'weekly', interval: 1, by_weekday: selectedDays };
-        } else if (extendedRecurrenceType === 'weekdays') {
-            recurrenceRuleObj = { type: 'weekdays' };
-        } else if (extendedRecurrenceType === 'monthly') {
-            recurrenceRuleObj = { type: 'monthly', interval: 1, by_monthday: [eventDate.getDate()] };
-        } else if (extendedRecurrenceType === 'yearly') {
-            recurrenceRuleObj = {
-                type: 'yearly',
-                interval: 1,
-                by_month: eventDate.getMonth() + 1,
-                by_monthday: eventDate.getDate(),
-                feb29_policy: feb29Policy,
-            };
-        }
+        setIsSaving(true);
+        try {
+            let recurrenceRuleObj: any = null;
+            if (extendedRecurrenceType === 'daily') {
+                recurrenceRuleObj = { type: 'daily', interval: 1 };
+            } else if (extendedRecurrenceType === 'weekly') {
+                recurrenceRuleObj = { type: 'weekly', interval: 1, by_weekday: selectedDays };
+            } else if (extendedRecurrenceType === 'weekdays') {
+                recurrenceRuleObj = { type: 'weekdays' };
+            } else if (extendedRecurrenceType === 'monthly') {
+                recurrenceRuleObj = { type: 'monthly', interval: 1, by_monthday: [eventDate.getDate()] };
+            } else if (extendedRecurrenceType === 'yearly') {
+                recurrenceRuleObj = {
+                    type: 'yearly',
+                    interval: 1,
+                    by_month: eventDate.getMonth() + 1,
+                    by_monthday: eventDate.getDate(),
+                    feb29_policy: feb29Policy,
+                };
+            }
 
-        const recurrenceRuleJson = recurrenceRuleObj ? JSON.stringify(recurrenceRuleObj) : undefined;
-        const legacyRepeatRule =
-            recurrenceRuleObj && extendedRecurrenceType === 'weekly'
-                ? JSON.stringify({ type: 'weekly', days: selectedDays })
-                : recurrenceRuleJson;
+            const recurrenceRuleJson = recurrenceRuleObj ? JSON.stringify(recurrenceRuleObj) : undefined;
+            const legacyRepeatRule =
+                recurrenceRuleObj && extendedRecurrenceType === 'weekly'
+                    ? JSON.stringify({ type: 'weekly', days: selectedDays })
+                    : recurrenceRuleJson;
 
-        const notificationOffsetsJson = JSON.stringify(selectedOffsets);
-        const primaryOffset = selectedOffsets.length > 0 ? selectedOffsets[0] : null;
+            const notificationOffsetsJson = JSON.stringify(selectedOffsets);
+            const primaryOffset = selectedOffsets.length > 0 ? selectedOffsets[0] : null;
 
-        const finalTags = [...tags];
-        const combinedText = `${title} ${description}`.toLowerCase();
-        if (/#clase\b/i.test(combinedText) && !finalTags.includes('clase')) {
-            finalTags.push('clase');
-        }
-        const tagsJson = finalTags.length > 0 ? JSON.stringify(finalTags) : undefined;
+            const finalTags = [...tags];
+            const combinedText = `${title} ${description}`.toLowerCase();
+            if (/#clase\b/i.test(combinedText) && !finalTags.includes('clase')) {
+                finalTags.push('clase');
+            }
+            const tagsJson = finalTags.length > 0 ? JSON.stringify(finalTags) : undefined;
 
-        const isBirthdayDetected = isBirthdayLike || looksLikeBirthday(title);
+            const isBirthdayDetected = isBirthdayLike || looksLikeBirthday(title);
 
-        if (isEditing && existingEvent) {
-            await updateEvent(
-                existingEvent.id,
-                {
+            if (isEditing && existingEvent) {
+                await updateEvent(
+                    existingEvent.id,
+                    {
+                        title: title.trim(),
+                        description: description.trim() || undefined,
+                        location: location.trim() || undefined,
+                        color: selectedColor,
+                        start_time_ms: startTimeMs,
+                        end_time_ms: endTimeMs,
+                        is_all_day: isAllDay ? 1 : 0,
+                        all_day_date: isAllDay ? allDayDate : null,
+                        timezone: tz,
+                        repeat_rule: legacyRepeatRule,
+                        recurrence_rule: recurrenceRuleJson,
+                        is_birthday_like: isBirthdayDetected ? 1 : 0,
+                        notification_offset_min: primaryOffset ?? undefined,
+                        notification_offsets: notificationOffsetsJson,
+                        control_level: controlLevel,
+                        note_id: linkedNoteId,
+                        folder_id: linkedFolderId,
+                        tags: tagsJson,
+                    },
+                    finalTags
+                );
+            } else {
+                const created = await createEvent({
                     title: title.trim(),
                     description: description.trim() || undefined,
                     location: location.trim() || undefined,
                     color: selectedColor,
-                    start_time_ms: startTimeMs,
-                    end_time_ms: endTimeMs,
-                    is_all_day: isAllDay ? 1 : 0,
-                    all_day_date: isAllDay ? allDayDate : null,
+                    startTimeMs,
+                    endTimeMs,
+                    isAllDay,
+                    allDayDate,
                     timezone: tz,
-                    repeat_rule: legacyRepeatRule,
-                    recurrence_rule: recurrenceRuleJson,
-                    is_birthday_like: isBirthdayDetected ? 1 : 0,
-                    notification_offset_min: primaryOffset ?? undefined,
-                    notification_offsets: notificationOffsetsJson,
-                    note_id: linkedNoteId,
-                    folder_id: linkedFolderId,
+                    repeatRule: legacyRepeatRule,
+                    recurrenceRule: recurrenceRuleJson,
+                    isBirthdayLike: isBirthdayDetected,
+                    notificationOffsetMin: primaryOffset ?? undefined,
+                    notificationOffsets: notificationOffsetsJson,
+                    controlLevel,
+                    noteId: linkedNoteId,
+                    folderId: linkedFolderId,
                     tags: tagsJson,
-                },
-                finalTags
-            );
-        } else {
-            const created = await createEvent({
-                title: title.trim(),
-                description: description.trim() || undefined,
-                location: location.trim() || undefined,
-                color: selectedColor,
-                startTimeMs,
-                endTimeMs,
-                isAllDay,
-                allDayDate,
-                timezone: tz,
-                repeatRule: legacyRepeatRule,
-                recurrenceRule: recurrenceRuleJson,
-                isBirthdayLike: isBirthdayDetected,
-                notificationOffsetMin: primaryOffset ?? undefined,
-                notificationOffsets: notificationOffsetsJson,
-                noteId: linkedNoteId,
-                folderId: linkedFolderId,
-                tags: tagsJson,
-                tagNames: finalTags,
-            });
+                    tagNames: finalTags,
+                });
 
-            if (created?.id && linkedReminders.length > 0) {
-                for (const rem of linkedReminders) {
-                    if (!rem.id || rem.id.startsWith('temp_')) {
-                        const dueDate = created.start_time_ms + (rem.offset_minutes || 0) * 60000;
-                        await ReminderService.createReminder(
-                            rem.title,
-                            dueDate,
-                            rem.control_level,
-                            undefined,
-                            rem.description,
-                            undefined,
-                            undefined,
-                            undefined,
-                            undefined,
-                            created.id,
-                            rem.offset_minutes
-                        );
+                if (!created?.id) {
+                    toast.error('No se pudo crear el evento', {
+                        description: 'Ocurrió un error al guardar el evento. Por favor intenta de nuevo.',
+                    });
+                    return;
+                }
+
+                if (linkedReminders.length > 0) {
+                    for (const rem of linkedReminders) {
+                        if (!rem.id || rem.id.startsWith('temp_')) {
+                            const dueDate = created.start_time_ms + (rem.offset_minutes || 0) * 60000;
+                            await ReminderService.createReminder(
+                                rem.title,
+                                dueDate,
+                                rem.control_level,
+                                undefined,
+                                rem.description,
+                                undefined,
+                                undefined,
+                                undefined,
+                                undefined,
+                                created.id,
+                                rem.offset_minutes
+                            );
+                        }
                     }
                 }
             }
-        }
 
-        Keyboard.dismiss();
-        router.back();
+            Keyboard.dismiss();
+            navigateBack();
+        } catch (err) {
+            console.error('[CreateEvent] Error guardando evento:', err);
+            toast.error('Error al guardar', {
+                description: 'No se pudo guardar el evento. Por favor verifica los datos e intenta de nuevo.',
+            });
+        } finally {
+            setIsSaving(false);
+        }
     };
 
     const handleDelete = () => {
@@ -945,13 +981,13 @@ export default function CreateOrEditEventScreen() {
                                 )}
                                 <TouchableOpacity
                                     activeOpacity={0.7}
-                                    disabled={!title.trim()}
+                                    disabled={!title.trim() || isSaving}
                                     onPress={handleSave}
                                     style={[
                                         styles.headerSaveBtn,
                                         {
                                             backgroundColor: title.trim() ? (accent.primary || '#3B82F6') : controlBgColor,
-                                            opacity: title.trim() ? 1 : 0.5,
+                                            opacity: title.trim() && !isSaving ? 1 : 0.5,
                                         },
                                     ]}
                                 >
@@ -964,7 +1000,7 @@ export default function CreateOrEditEventScreen() {
                                             },
                                         ]}
                                     >
-                                        Guardar
+                                        {isSaving ? 'Guardando...' : 'Guardar'}
                                     </Text>
                                 </TouchableOpacity>
                             </View>
@@ -2018,7 +2054,7 @@ export default function CreateOrEditEventScreen() {
                                     >
                                         <View style={styles.modalHeader}>
                                             <View style={styles.rowIconLabel}>
-                                                <FolderIcon size={18} color={selectedColor} />
+                                                <FolderIcon size={18} color={selectedColor as any} />
                                                 <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>Vincular Carpeta</Text>
                                             </View>
                                             <TouchableOpacity onPress={() => setIsLinkFolderModalVisible(false)}>
@@ -2241,9 +2277,15 @@ export default function CreateOrEditEventScreen() {
                                 onClose={() => setShowStartTimePicker(false)}
                                 onConfirm={(selectedTime) => {
                                     setStartTime(selectedTime);
-                                    if (endTime.getTime() <= selectedTime.getTime()) {
+                                    const startMins = selectedTime.getHours() * 60 + selectedTime.getMinutes();
+                                    const endMins = endTime.getHours() * 60 + endTime.getMinutes();
+                                    if (endMins <= startMins) {
                                         const nextHour = new Date(selectedTime);
-                                        nextHour.setHours(nextHour.getHours() + 1);
+                                        if (selectedTime.getHours() >= 23) {
+                                            nextHour.setHours(23, 59, 0, 0);
+                                        } else {
+                                            nextHour.setHours(selectedTime.getHours() + 1, selectedTime.getMinutes(), 0, 0);
+                                        }
                                         setEndTime(nextHour);
                                     }
                                 }}

@@ -14,6 +14,7 @@ import { Platform, Animated, Alert, StatusBar } from 'react-native';
 import { useRouter } from 'expo-router';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { useTranslation } from 'react-i18next';
+import { toast } from '../lib/toast';
 
 /**
  * Parsea de forma segura una fecha inicial recibida en milisegundos o formato ISO string.
@@ -241,7 +242,9 @@ export const useCreateReminder = (id?: string, initialDateMs?: number | string) 
 
     const pickImage = async (useCamera: boolean) => {
         if (attachments.length >= MAX_ATTACHMENTS) {
-            Alert.alert(t('create.alerts.limit_reached'), t('create.alerts.limit_msg', { count: MAX_ATTACHMENTS }));
+            toast.warning(t('create.alerts.limit_reached'), {
+                description: t('create.alerts.limit_msg', { count: MAX_ATTACHMENTS }),
+            });
             return;
         }
 
@@ -250,7 +253,9 @@ export const useCreateReminder = (id?: string, initialDateMs?: number | string) 
             if (useCamera) {
                 const { status } = await ImagePicker.requestCameraPermissionsAsync();
                 if (status !== 'granted') {
-                    Alert.alert(t('create.alerts.permission_denied'), t('create.alerts.camera_permission'));
+                    toast.warning(t('create.alerts.permission_denied'), {
+                        description: t('create.alerts.camera_permission'),
+                    });
                     return;
                 }
                 result = await ImagePicker.launchCameraAsync({
@@ -260,7 +265,9 @@ export const useCreateReminder = (id?: string, initialDateMs?: number | string) 
             } else {
                 const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
                 if (status !== 'granted') {
-                    Alert.alert(t('create.alerts.permission_denied'), t('create.alerts.gallery_permission'));
+                    toast.warning(t('create.alerts.permission_denied'), {
+                        description: t('create.alerts.gallery_permission'),
+                    });
                     return;
                 }
                 result = await ImagePicker.launchImageLibraryAsync({
@@ -284,7 +291,7 @@ export const useCreateReminder = (id?: string, initialDateMs?: number | string) 
             }
         } catch (error) {
             console.error(error);
-            Alert.alert(t('common.error'), t('create.alerts.error_attaching'));
+            toast.error(t('create.alerts.error_attaching'));
         }
     };
 

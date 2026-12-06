@@ -37,6 +37,8 @@ import { RealtimeService } from '../src/services/realtimeService';
 import * as Linking from 'expo-linking';
 import { APP_NOTE_FONTS_MAP } from '../src/constants/noteFonts';
 import { KuralyLogo } from '../src/components/ui/KuralyLogo';
+import { CelebrationOverlay } from '../src/components/ui/CelebrationOverlay';
+import { VeyraToaster } from '../src/components/ui/VeyraToaster';
 
 const BACKGROUND_FETCH_TASK = 'background-reminder-check';
 const BACKGROUND_NOTIFICATION_TASK = 'background-notification-handler';
@@ -154,6 +156,8 @@ function AppShell({ theme, isAmoled }: { theme: 'dark' | 'light'; isAmoled: bool
                 <Stack.Screen name="collab/[id]" options={{ presentation: 'card', animation: 'slide_from_right', headerShown: false }} />
                 <Stack.Screen name="poc-drive" options={{ presentation: 'card', animation: 'slide_from_right', headerShown: false }} />
             </Stack>
+            <CelebrationOverlay />
+            <VeyraToaster position="top" />
             <StatusBar style={theme === 'dark' || isAmoled ? 'light' : 'dark'} />
         </View>
     );

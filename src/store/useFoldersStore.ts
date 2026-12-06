@@ -1,4 +1,4 @@
-import { Alert } from 'react-native';
+import { toast } from '../lib/toast';
 import { create } from 'zustand';
 import { FolderService } from '../services/folderService';
 import { Folder } from '../types/db';
@@ -214,11 +214,14 @@ export const useFoldersStore = create<FoldersState>((set, get) => ({
 
         if (folder.parent_id) {
             const lang = useStore.getState().language;
-            Alert.alert(
+            toast.warning(
                 lang === 'es' ? 'Acceso Rápido' : 'Quick Access',
-                lang === 'es'
-                    ? 'Solo las carpetas principales pueden fijarse en el acceso rápido.'
-                    : 'Only root folders can be pinned to quick access.'
+                {
+                    description:
+                        lang === 'es'
+                            ? 'Solo las carpetas principales pueden fijarse en el acceso rápido.'
+                            : 'Only root folders can be pinned to quick access.',
+                }
             );
             return false;
         }
@@ -228,11 +231,14 @@ export const useFoldersStore = create<FoldersState>((set, get) => ({
 
         if (!isCurrentlyPinned && currentlyPinnedCount >= 3) {
             const lang = useStore.getState().language;
-            Alert.alert(
+            toast.warning(
                 lang === 'es' ? 'Límite de Acceso Rápido' : 'Quick Access Limit',
-                lang === 'es'
-                    ? 'Solo puedes fijar un máximo de 3 carpetas en la barra superior. Desfija otra para agregar esta.'
-                    : 'You can only pin up to 3 folders in the top bar. Unpin another one first.'
+                {
+                    description:
+                        lang === 'es'
+                            ? 'Solo puedes fijar un máximo de 3 carpetas en la barra superior. Desfija otra para agregar esta.'
+                            : 'You can only pin up to 3 folders in the top bar. Unpin another one first.',
+                }
             );
             return false;
         }

@@ -19,6 +19,7 @@ import {
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import { toast } from '../src/lib/toast';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, {
@@ -1186,6 +1187,8 @@ export default function HomeScreen() {
         | { type: 'event'; event: CalendarEvent; itemTime?: number }
         | null
     >(null);
+    const [pendingDeleteIds, setPendingDeleteIds] = useState<Record<string, boolean>>({});
+    const pendingDeleteRef = useRef<{ type: 'reminder' | 'event'; id: string; title: string } | null>(null);
 
     const notesById = useMemo(() => {
         const map: Record<string, { id: string; title: string }> = {};
@@ -1398,6 +1401,8 @@ export default function HomeScreen() {
             itemType: 'event' | 'reminder',
             item: CalendarEvent | Reminder
         ) => {
+            if (pendingDeleteIds[item.id]) return false;
+
             // 1. Filtro por tags (lógica OR)
             if (selectedTagSlugs.length > 0) {
                 const itemTags = itemTagsMap[item.id] || [];
@@ -1424,11 +1429,13 @@ export default function HomeScreen() {
         if (searchQuery.trim().length > 0) {
             const query = searchQuery.trim().toLowerCase();
             const matchingReminders = sortedReminders.filter(r => {
+                if (pendingDeleteIds[r.id]) return false;
                 const titleMatch = r.title?.toLowerCase().includes(query);
                 const descMatch = r.description?.toLowerCase().includes(query);
                 return (titleMatch || descMatch) && r.status === 'pending';
             });
             const matchingEvents = events.filter(e => {
+                if (pendingDeleteIds[e.id]) return false;
                 const titleMatch = e.title?.toLowerCase().includes(query);
                 const descMatch = e.description?.toLowerCase().includes(query);
                 const locMatch = e.location?.toLowerCase().includes(query);
@@ -1709,7 +1716,7 @@ export default function HomeScreen() {
         const overdueCount = overdue.length;
 
         return { sections, stats: { completedToday, overdueCount }, overdueCount, isFilteredByDate: false };
-    }, [sortedReminders, events, agendaFilter, selectedTagSlugs, itemTagsMap, now, history, t, selectedCalendarDate, locale, language, searchQuery]);
+    }, [sortedReminders, events, agendaFilter, selectedTagSlugs, itemTagsMap, now, history, t, selectedCalendarDate, locale, language, searchQuery, pendingDeleteIds]);
 
     const todayPendingReminders = useMemo(() => {
         return reminders.filter(r => isToday(r.due_date_ms) && r.status === 'pending');
@@ -1720,8 +1727,8 @@ export default function HomeScreen() {
     }, [history]);
 
     const completedRemindersList = useMemo(() => {
-        return history.filter(h => h.status === 'completed' && !h.deleted);
-    }, [history]);
+        return history.filter(h => h.status === 'completed' && !h.deleted && !pendingDeleteIds[h.id]);
+    }, [history, pendingDeleteIds]);
 
     const totalTodayTasks = todayPendingReminders.length + todayCompletedList.length;
     const criticalTodayCount = todayPendingReminders.filter(r => r.control_level === 'critical').length;
@@ -2187,9 +2194,81 @@ export default function HomeScreen() {
         markAsCompleted(id);
     }, [markAsCompleted]);
 
+    const commitPendingDelete = useCallback(async () => {
+        const current = pendingDeleteRef.current;
+        if (!current) return;
+        pendingDeleteRef.current = null;
+
+        try {
+            if (current.type === 'reminder') {
+                await deleteReminder(current.id);
+            } else {
+                await deleteEvent(current.id);
+            }
+        } finally {
+            setPendingDeleteIds(prev => {
+                if (!prev[current.id]) return prev;
+                const next = { ...prev };
+                delete next[current.id];
+                return next;
+            });
+        }
+    }, [deleteReminder, deleteEvent]);
+
+    const handleUndoDelete = useCallback(() => {
+        const current = pendingDeleteRef.current;
+        pendingDeleteRef.current = null;
+        if (current) {
+            setPendingDeleteIds(prev => {
+                if (!prev[current.id]) return prev;
+                const next = { ...prev };
+                delete next[current.id];
+                return next;
+            });
+        }
+    }, []);
+
+    const schedulePendingDelete = useCallback((type: 'reminder' | 'event', id: string, title: string) => {
+        if (pendingDeleteRef.current) {
+            void commitPendingDelete();
+        }
+        setPendingDeleteIds(prev => ({ ...prev, [id]: true }));
+        const payload = { type, id, title };
+        pendingDeleteRef.current = payload;
+
+        const baseLabel =
+            type === 'event'
+                ? (language === 'es' ? 'Evento eliminado' : 'Event deleted')
+                : (language === 'es' ? 'Tarea eliminada' : 'Task deleted');
+        const label = title ? `${baseLabel}: ${title}` : baseLabel;
+
+        toast.undo(label, handleUndoDelete, {
+            id: 'home_undo_delete',
+            duration: 4500,
+            onAutoClose: () => {
+                void commitPendingDelete();
+            },
+            onDismiss: () => {
+                void commitPendingDelete();
+            },
+        });
+    }, [commitPendingDelete, handleUndoDelete, language]);
+
+    useEffect(() => {
+        return () => {
+            if (pendingDeleteRef.current) {
+                toast.dismiss('home_undo_delete', 'auto');
+                void commitPendingDelete();
+            }
+        };
+    }, [commitPendingDelete]);
+
     const handleDeleteDismiss = useCallback((id: string) => {
-        deleteReminder(id);
-    }, [deleteReminder]);
+        const target =
+            reminders.find(r => r.id === id) ||
+            history.find(h => h.id === id);
+        schedulePendingDelete('reminder', id, target?.title || '');
+    }, [reminders, history, schedulePendingDelete]);
 
     const handlePressEvent = useCallback((id: string, itemTime?: number) => {
         if (totalSelectedCount > 0) {
@@ -2225,8 +2304,9 @@ export default function HomeScreen() {
     }, [router]);
 
     const handleDeleteEventDismiss = useCallback((id: string) => {
-        deleteEvent(id);
-    }, [deleteEvent]);
+        const target = events.find(e => e.id === id);
+        schedulePendingDelete('event', id, target?.title || '');
+    }, [events, schedulePendingDelete]);
 
     const handleRequestRecurringDelete = useCallback((event: CalendarEvent, itemTime?: number) => {
         setRecurringDeleteTarget({ event, itemTime });

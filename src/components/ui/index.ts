@@ -11,3 +11,4 @@ export * from './PremiumAlert';
 export * from './DatePickerModal';
 export * from './TimePickerModal';
 export * from './KuralyLogo';
+export * from './VeyraToaster';

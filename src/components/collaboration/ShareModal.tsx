@@ -51,6 +51,7 @@ import {
     CollaborationActivity,
 } from '../../types/db';
 import { useStore } from '../../store/useStore';
+import { toast } from '../../lib/toast';
 import { supabase } from '../../lib/supabase';
 import { APP_CONFIG } from '../../constants/appConfig';
 import { NoteChangeDetail } from '../../utils/diffNoteChanges';
@@ -411,7 +412,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
     const handleCreateShare = async () => {
         if (!session?.user?.id) {
-            Alert.alert('Sesión requerida', 'Debes iniciar sesión para invitar a otros usuarios.');
+            toast.warning('Sesión requerida', {
+                description: 'Debes iniciar sesión para invitar a otros usuarios.',
+            });
             return;
         }
 
@@ -452,7 +455,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
             if (onUpdated) onUpdated();
         } catch (error: any) {
-            Alert.alert('Error', error.message || 'No se pudo crear la invitación.');
+            toast.error(error?.message || 'No se pudo crear la invitación.');
         } finally {
             setGeneratingLink(false);
         }
@@ -497,7 +500,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                             }
                             if (onUpdated) onUpdated();
                         } catch (e: any) {
-                            Alert.alert('Error', e.message || 'No se pudo revocar el enlace');
+                            toast.error(e?.message || 'No se pudo revocar el enlace');
                         } finally {
                             setRevokingInvId(null);
                         }
@@ -525,7 +528,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             if (onUpdated) onUpdated();
         } catch (err: any) {
             console.warn('[ShareModal] Error updating member role:', err);
-            Alert.alert('Error', err?.message || 'No se pudo actualizar el rol del miembro.');
+            toast.error(err?.message || 'No se pudo actualizar el rol del miembro.');
         } finally {
             setUpdatingRoleId(null);
         }
@@ -547,7 +550,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                             await loadAllData();
                             if (onUpdated) onUpdated();
                         } catch (e: any) {
-                            Alert.alert('Error', e.message || 'No se pudo revocar el acceso');
+                            toast.error(e?.message || 'No se pudo revocar el acceso');
                         }
                     },
                 },
@@ -570,7 +573,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                             onClose();
                             if (onUpdated) onUpdated();
                         } catch (e: any) {
-                            Alert.alert('Error', e.message || 'No se pudo abandonar');
+                            toast.error(e?.message || 'No se pudo abandonar');
                         }
                     },
                 },
@@ -593,7 +596,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                             onClose();
                             if (onUpdated) onUpdated();
                         } catch (e: any) {
-                            Alert.alert('Error', e.message || 'No se pudo eliminar el evento');
+                            toast.error(e?.message || 'No se pudo eliminar el evento');
                         }
                     },
                 },

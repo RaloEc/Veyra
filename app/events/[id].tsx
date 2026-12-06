@@ -13,6 +13,7 @@ import {
     Linking,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { toast } from '../../src/lib/toast';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { format, isToday, isTomorrow, isPast, differenceInMinutes, isSameDay } from 'date-fns';
 import { es, enUS } from 'date-fns/locale';
@@ -593,16 +594,16 @@ export default function EventDetailScreen() {
         const loc = event.location.trim();
         if (/^https?:\/\//i.test(loc)) {
             Linking.openURL(loc).catch(() => {
-                Alert.alert('Error', 'No se pudo abrir el enlace');
+                toast.error('No se pudo abrir el enlace');
             });
         } else if (/^(www\.|zoom\.us|meet\.google\.com|teams\.microsoft\.com)/i.test(loc)) {
             Linking.openURL(`https://${loc}`).catch(() => {
-                Alert.alert('Error', 'No se pudo abrir el enlace');
+                toast.error('No se pudo abrir el enlace');
             });
         } else {
             const query = encodeURIComponent(loc);
             Linking.openURL(`https://maps.google.com/?q=${query}`).catch(() => {
-                Alert.alert('Error', 'No se pudo abrir el mapa');
+                toast.error('No se pudo abrir el mapa');
             });
         }
     }, [event?.location]);

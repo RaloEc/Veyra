@@ -18,6 +18,7 @@ import {
     Dimensions,
     useWindowDimensions,
 } from 'react-native';
+import { toast } from '../../src/lib/toast';
 import Animated, {
     useSharedValue,
     useAnimatedStyle,
@@ -1075,11 +1076,14 @@ function NotesScreenComponent({ hideBars = false }: { hideBars?: boolean } = {})
         // Prevención de ciclos: comprobar si el destino es la misma carpeta o un descendiente
         const invalidTargets = new Set([folderToMoveId, ...getAllDescendantFolderIds(folderToMoveId, folders)]);
         if (destinationFolderId && invalidTargets.has(destinationFolderId)) {
-            Alert.alert(
+            toast.warning(
                 language === 'es' ? 'Acción no permitida' : 'Action not allowed',
-                language === 'es'
-                    ? 'No puedes mover una carpeta dentro de sí misma o de una de sus subcarpetas.'
-                    : 'You cannot move a folder into itself or one of its subfolders.'
+                {
+                    description:
+                        language === 'es'
+                            ? 'No puedes mover una carpeta dentro de sí misma o de una de sus subcarpetas.'
+                            : 'You cannot move a folder into itself or one of its subfolders.',
+                }
             );
             return;
         }
@@ -1678,9 +1682,9 @@ function NotesScreenComponent({ hideBars = false }: { hideBars?: boolean } = {})
             : filteredBaseNotes;
 
         if (notesToShare.length === 0) {
-            Alert.alert(
+            toast.info(
                 language === 'es' ? 'Sin notas' : 'No notes',
-                language === 'es' ? 'No hay notas para compartir.' : 'No notes to share.'
+                { description: language === 'es' ? 'No hay notas para compartir.' : 'No notes to share.' }
             );
             return;
         }

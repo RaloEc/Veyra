@@ -20,6 +20,7 @@ import {
 
 import { useStore } from '../../store/useStore';
 import { useVeyraTheme } from '../../theme/useVeyraTheme';
+import { toast } from '../../lib/toast';
 
 interface SyncStatusButtonProps {
     size?: number;
@@ -161,19 +162,9 @@ export function SyncStatusButton({ size = 36, showLabel = false }: SyncStatusBut
         }
 
         if (syncError) {
-            Alert.alert(
-                language === 'es' ? 'Error al sincronizar' : 'Sync Error',
-                language === 'es'
-                    ? `Ocurrió un problema durante la sincronización:\n\n${syncError}\n\n¿Deseas reintentar ahora?`
-                    : `A problem occurred during sync:\n\n${syncError}\n\nWould you like to retry now?`,
-                [
-                    { text: language === 'es' ? 'Cerrar' : 'Close', style: 'cancel' },
-                    {
-                        text: language === 'es' ? 'Reintentar' : 'Retry',
-                        onPress: () => triggerSync(),
-                    },
-                ]
-            );
+            toast.error(syncError, {
+                onRetry: () => triggerSync(),
+            });
             return;
         }
 

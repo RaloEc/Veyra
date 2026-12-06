@@ -1,12 +1,14 @@
 import * as SQLite from 'expo-sqlite';
 import { diagLog } from '../poc-yjs/diagLog';
+import { migrateEventsSchema } from './eventsSchemaMigration';
+export { migrateEventsSchema };
 
 let dbInstance: SQLite.SQLiteDatabase | null = null;
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let dbInitPromise: Promise<void> | null = null;
 let txQueue: Promise<any> = Promise.resolve();
 
-const TARGET_DB_VERSION = 5;
+const TARGET_DB_VERSION = 7;
 
 /**
  * Serializa transacciones SQLite para evitar que múltiples tareas en segundo plano
@@ -448,7 +450,8 @@ export const initDatabase = async (force = false): Promise<void> => {
         recurrence_rule TEXT,
         recurrence_parent_id TEXT,
         is_birthday_like INTEGER NOT NULL DEFAULT 0,
-        category_id TEXT
+        category_id TEXT,
+        control_level TEXT DEFAULT 'normal'
       );
 
       CREATE TABLE IF NOT EXISTS tags (
@@ -559,6 +562,7 @@ export const initDatabase = async (force = false): Promise<void> => {
         'ALTER TABLE events ADD COLUMN is_birthday_like INTEGER NOT NULL DEFAULT 0;',
         'ALTER TABLE events ADD COLUMN category_id TEXT;',
         'ALTER TABLE events ADD COLUMN folder_id TEXT;',
+        "ALTER TABLE events ADD COLUMN control_level TEXT DEFAULT 'normal';",
         'ALTER TABLE yjs_note_snapshots ADD COLUMN last_remote_update_id INTEGER DEFAULT 0;',
         'ALTER TABLE yjs_note_updates ADD COLUMN last_remote_update_id INTEGER DEFAULT 0;',
       ];
@@ -571,6 +575,7 @@ export const initDatabase = async (force = false): Promise<void> => {
 
       // Migración explícita e idempotente de sync_mode mediante PRAGMA table_info
       await migrateNotesSyncMode(db);
+      await migrateEventsSchema(db);
 
       // Migraciones de datos puntuales en un solo bloque
       try {
