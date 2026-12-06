@@ -64,8 +64,8 @@ export function ShareEventsModal({
     const buildFormattedText = (link?: string, inviteCode?: string): string => {
         const count = events.length;
         const header = isEs
-            ? `📅 ${count === 1 ? 'Evento' : `${count} Eventos`} en Veyra`
-            : `📅 ${count === 1 ? 'Event' : `${count} Events`} on Veyra`;
+            ? `📅 ${count === 1 ? 'Evento' : `${count} Eventos`} en Kuraly`
+            : `📅 ${count === 1 ? 'Event' : `${count} Events`} on Kuraly`;
 
         let text = `${header}\n`;
         text += '────────────────────────\n';
@@ -89,15 +89,15 @@ export function ShareEventsModal({
         text += '────────────────────────\n';
         if (inviteCode) {
             text += isEs
-                ? `🔑 Código de invitación: ${inviteCode}\n(Pégalo en Veyra > Unirse con código)\n\n`
-                : `🔑 Invitation code: ${inviteCode}\n(Paste it in Veyra > Join with code)\n\n`;
+                ? `🔑 Código de invitación: ${inviteCode}\n(Pégalo en Kuraly > Unirse con código)\n\n`
+                : `🔑 Invitation code: ${inviteCode}\n(Paste it in Kuraly > Join with code)\n\n`;
         }
         if (link) {
             text += isEs
-                ? `👉 Abrir en la app Veyra:\n${link}\n\n`
-                : `👉 Open in Veyra app:\n${link}\n\n`;
+                ? `👉 Abrir en la app Kuraly:\n${link}\n\n`
+                : `👉 Open in Kuraly app:\n${link}\n\n`;
         }
-        text += 'Organizado con Veyra ✨';
+        text += 'Organizado con Kuraly ✨';
 
         return text;
     };
@@ -134,8 +134,8 @@ export function ShareEventsModal({
                 Alert.alert(
                     isEs ? 'Inicio de sesión requerido' : 'Login required',
                     isEs
-                        ? 'Para compartir eventos con un enlace corto necesitas iniciar sesión en tu cuenta de Veyra.'
-                        : 'To share events with a short link, please sign in to your Veyra account.'
+                        ? 'Para compartir eventos con un enlace corto necesitas iniciar sesión en tu cuenta de Kuraly.'
+                        : 'To share events with a short link, please sign in to your Kuraly account.'
                 );
                 setIsSharing(false);
                 return;
@@ -181,7 +181,7 @@ export function ShareEventsModal({
             const message = buildFormattedText(shareLink, rawInviteCode);
 
             await Share.share({
-                title: isEs ? 'Compartir eventos de Veyra' : 'Share Veyra Events',
+                title: isEs ? 'Compartir eventos de Kuraly' : 'Share Kuraly Events',
                 message,
             });
 

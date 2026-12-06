@@ -185,6 +185,7 @@ export function RichTextToolbar({
     const [canMergeCells, setCanMergeCells] = useState<boolean>(false);
     const [canSplitCell, setCanSplitCell] = useState<boolean>(false);
     const [activeTableAlign, setActiveTableAlign] = useState<'left' | 'center' | 'right'>('left');
+    const [activeNumberFormat, setActiveNumberFormat] = useState<string>('general');
     const lastActionTimestamp = useRef<number>(0);
     const theme = useVeyraTheme();
     const colors = theme.colors;
@@ -232,6 +233,7 @@ export function RichTextToolbar({
                     let foundMerge = false;
                     let foundSplit = false;
                     let foundTableAlign: 'left' | 'center' | 'right' = 'left';
+                    let foundNumberFormat = 'general';
 
                     for (const item of items) {
                         if (typeof item === 'string') {
@@ -243,6 +245,7 @@ export function RichTextToolbar({
                                 foundMerge = Boolean(item.canMergeCells);
                                 foundSplit = Boolean(item.canSplitCell);
                                 if (item.tableAlign) foundTableAlign = item.tableAlign;
+                                if (item.numberFormat) foundNumberFormat = item.numberFormat;
                             } else if (item.type === 'foreColor' && item.value) {
                                 foundTextColor = item.value;
                             } else if (item.type === 'hiliteColor' && item.value) {
@@ -260,6 +263,7 @@ export function RichTextToolbar({
                     setCanMergeCells(foundMerge);
                     setCanSplitCell(foundSplit);
                     setActiveTableAlign(foundTableAlign);
+                    setActiveNumberFormat(foundNumberFormat);
 
                     if (foundTextColor && isCustomTextColor(foundTextColor, isDark)) {
                         setActiveTextColor(foundTextColor);
@@ -1369,6 +1373,96 @@ export function RichTextToolbar({
                                 >
                                     <AlignRight size={16} color={(activeTableAlign === 'right' ? accent.primary : colors.textPrimary) as any} />
                                 </TouchableOpacity>
+
+                                <View style={{ width: 1, height: 18, backgroundColor: colors.borderSubtle, marginHorizontal: 4 }} />
+
+                                {/* Formato numérico y moneda */}
+                                {[
+                                    { id: 'general', label: 'Gral' },
+                                    { id: 'number', label: '123' },
+                                    { id: 'currency', label: '$', symbol: '$' },
+                                    { id: 'accounting', label: '$$', symbol: '$' },
+                                    { id: 'percent', label: '%' },
+                                ].map((fmt) => {
+                                    const isActive = activeNumberFormat === fmt.id;
+                                    return (
+                                        <TouchableOpacity
+                                            key={fmt.id}
+                                            style={[
+                                                styles.toolBtnText,
+                                                { paddingHorizontal: 8 },
+                                                isActive && {
+                                                    backgroundColor: accent.primary + '22',
+                                                    borderColor: accent.primary + '66',
+                                                    borderWidth: 1.5,
+                                                },
+                                            ]}
+                                            activeOpacity={0.6}
+                                            delayPressIn={0}
+                                            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                                            onPress={() => {
+                                                setActiveNumberFormat(fmt.id);
+                                                handleAction('applyTableNumberFormat', {
+                                                    format: fmt.id,
+                                                    currencySymbol: fmt.symbol ?? null,
+                                                });
+                                            }}
+                                        >
+                                            <Text style={{ fontSize: 12, fontWeight: '700', color: isActive ? accent.primary : colors.textPrimary }}>
+                                                {fmt.label}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
+
+                                <TouchableOpacity
+                                    style={[styles.toolBtnText, { paddingHorizontal: 7 }]}
+                                    activeOpacity={0.6}
+                                    delayPressIn={0}
+                                    hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                                    onPress={() => handleAction('adjustTableDecimals', 1)}
+                                >
+                                    <Text style={{ fontSize: 11, fontWeight: '600', color: colors.textPrimary }}>+.0</Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    style={[styles.toolBtnText, { paddingHorizontal: 7 }]}
+                                    activeOpacity={0.6}
+                                    delayPressIn={0}
+                                    hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                                    onPress={() => handleAction('adjustTableDecimals', -1)}
+                                >
+                                    <Text style={{ fontSize: 11, fontWeight: '600', color: colors.textSecondary }}>-.0</Text>
+                                </TouchableOpacity>
+
+                                <View style={{ width: 1, height: 18, backgroundColor: colors.borderSubtle, marginHorizontal: 4 }} />
+
+                                {/* Fórmulas de tabla (fx) */}
+                                {[
+                                    { id: 'sum', label: 'SUMA', snippet: '=SUMA()' },
+                                    { id: 'avg', label: 'PROMEDIO', snippet: '=PROMEDIO()' },
+                                    { id: 'sub', label: 'RESTA', snippet: '=RESTA(; )' },
+                                    { id: 'prod', label: 'PRODUCTO', snippet: '=PRODUCTO()' },
+                                    { id: 'min', label: 'MIN', snippet: '=MIN()' },
+                                    { id: 'max', label: 'MAX', snippet: '=MAX()' },
+                                    { id: 'count', label: 'CONTAR', snippet: '=CONTAR()' },
+                                    { id: 'abs', label: 'ABS', snippet: '=ABS()' },
+                                    { id: 'round', label: 'REDONDEAR', snippet: '=REDONDEAR(; 2)' },
+                                    { id: 'if', label: 'SI', snippet: '=SI(; ; )' },
+                                ].map((fn) => (
+                                    <TouchableOpacity
+                                        key={fn.id}
+                                        style={[styles.toolBtnText, { paddingHorizontal: 8 }]}
+                                        activeOpacity={0.6}
+                                        delayPressIn={0}
+                                        hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                                        onPress={() => handleAction('applyTableFormula', { presetId: fn.id, snippet: fn.snippet })}
+                                    >
+                                        <Text style={{ fontSize: 11, fontWeight: '700', color: accent.primary }}>
+                                            {fn.label}
+                                        </Text>
+                                    </TouchableOpacity>
+                                ))}
 
                                 <View style={{ width: 1, height: 18, backgroundColor: colors.borderSubtle, marginHorizontal: 4 }} />
 

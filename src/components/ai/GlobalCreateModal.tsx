@@ -3,6 +3,7 @@ import {
   View,
   Text,
   TextInput,
+  ScrollView,
   TouchableOpacity,
   Modal,
   StyleSheet,
@@ -23,6 +24,7 @@ import {
   MicOff,
   AlertCircle,
   ArrowRight,
+  RotateCcw,
 } from '@tamagui/lucide-icons';
 import { useRouter } from 'expo-router';
 import { useAIQuickAdd } from '../../hooks/useAIQuickAdd';
@@ -49,10 +51,12 @@ export const GlobalCreateModal: React.FC<GlobalCreateModalProps> = ({ visible, o
     proposal,
     error,
     successMessage,
+    chatMessages,
     processPrompt,
     confirmProposal,
     cancelProposal,
     clearMessages,
+    clearChat,
   } = useAIQuickAdd();
 
   const handleClose = () => {
@@ -65,7 +69,10 @@ export const GlobalCreateModal: React.FC<GlobalCreateModalProps> = ({ visible, o
   const handleSendPrompt = async () => {
     if (!inputPrompt.trim() || isLoading) return;
     Keyboard.dismiss();
-    await processPrompt(inputPrompt);
+    const res = await processPrompt(inputPrompt);
+    if (res?.action === 'clarify') {
+      setInputPrompt('');
+    }
   };
 
   const handleConfirm = async () => {
@@ -140,7 +147,7 @@ export const GlobalCreateModal: React.FC<GlobalCreateModalProps> = ({ visible, o
             {icon}
             <Text style={[styles.badgeText, { color: colors.textPrimary }]}>{typeLabel}</Text>
           </View>
-          <Text style={styles.confidenceText}>✨ IA Veyra</Text>
+          <Text style={styles.confidenceText}>✨ IA Kuraly</Text>
         </View>
 
         <View style={styles.detailsBox}>
@@ -199,13 +206,73 @@ export const GlobalCreateModal: React.FC<GlobalCreateModalProps> = ({ visible, o
                 <View style={styles.titleWithIcon}>
                   <Sparkles size={20} color={accent.primary as any} />
                   <Text style={[styles.sheetTitle, { color: colors.textPrimary }]}>
-                    {language === 'es' ? 'Crear con Veyra' : 'Create with Veyra'}
+                    {language === 'es' ? 'Crear con Kuraly' : 'Create with Kuraly'}
                   </Text>
                 </View>
                 <TouchableOpacity onPress={handleClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                   <X size={20} color={colors.textMuted as any} />
                 </TouchableOpacity>
               </View>
+
+              {/* Mini-chat contextual para aclaraciones de Kuraly (arriba del input) */}
+              {chatMessages.length > 0 && !proposal && (
+                <View style={styles.chatContainer}>
+                  <View style={styles.chatHeader}>
+                    <TouchableOpacity
+                      onPress={() => {
+                        clearChat();
+                        clearMessages();
+                      }}
+                      style={styles.chatResetBtn}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <RotateCcw size={11} color={colors.textMuted as any} />
+                      <Text style={[styles.chatResetText, { color: colors.textMuted }]}>
+                        {language === 'es' ? 'Reiniciar' : 'Reset'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                  <ScrollView
+                    style={styles.chatScroll}
+                    contentContainerStyle={styles.chatScrollContent}
+                    showsVerticalScrollIndicator={false}
+                    nestedScrollEnabled
+                  >
+                    {chatMessages.map((msg) => (
+                      <View
+                        key={msg.id}
+                        style={[
+                          styles.chatBubbleWrap,
+                          msg.role === 'user' ? styles.chatBubbleWrapUser : styles.chatBubbleWrapAssistant,
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.chatBubble,
+                            msg.role === 'user'
+                              ? [
+                                  styles.chatBubbleUser,
+                                  {
+                                    backgroundColor: `${accent.primary}22`,
+                                    borderColor: `${accent.primary}40`,
+                                  },
+                                ]
+                              : [
+                                  styles.chatBubbleAssistant,
+                                  {
+                                    backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : '#FFFFFF',
+                                    borderColor: colors.borderSubtle,
+                                  },
+                                ],
+                          ]}
+                        >
+                          <Text style={[styles.chatBubbleText, { color: colors.textPrimary }]}>{msg.text}</Text>
+                        </View>
+                      </View>
+                    ))}
+                  </ScrollView>
+                </View>
+              )}
 
               {/* Barra Inteligente de Entrada Natural */}
               <View style={[styles.inputBox, isDark ? styles.inputDark : styles.inputLight]}>
@@ -221,7 +288,7 @@ export const GlobalCreateModal: React.FC<GlobalCreateModalProps> = ({ visible, o
                   onChangeText={setInputPrompt}
                   onSubmitEditing={handleSendPrompt}
                   returnKeyType="send"
-                  multiline={false}
+                  multiline={true}
                   editable={!isLoading && !proposal}
                 />
 
@@ -436,6 +503,59 @@ const styles = StyleSheet.create({
   spinner: {
     marginLeft: 6,
     marginRight: 4,
+  },
+  chatContainer: {
+    paddingHorizontal: 2,
+    paddingVertical: 2,
+    marginBottom: 10,
+  },
+  chatHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    marginBottom: 6,
+  },
+  chatResetBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  chatResetText: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  chatScroll: {
+    maxHeight: 200,
+  },
+  chatScrollContent: {
+    gap: 6,
+  },
+  chatBubbleWrap: {
+    flexDirection: 'row',
+  },
+  chatBubbleWrapUser: {
+    justifyContent: 'flex-end',
+  },
+  chatBubbleWrapAssistant: {
+    justifyContent: 'flex-start',
+  },
+  chatBubble: {
+    maxWidth: '86%',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+  },
+  chatBubbleUser: {
+    borderRadius: 14,
+    borderTopRightRadius: 4,
+  },
+  chatBubbleAssistant: {
+    borderRadius: 14,
+    borderTopLeftRadius: 4,
+  },
+  chatBubbleText: {
+    fontSize: 12.5,
+    lineHeight: 17,
   },
   errorBanner: {
     flexDirection: 'row',

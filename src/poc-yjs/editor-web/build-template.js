@@ -221,7 +221,7 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
             transform-origin: top center;
         }
 
-        /* FORMATO HOJA A4 CON SEPARACION VISUAL - DIMENSIONES REALES A4 (794x1123px) */
+        /* FORMATO HOJA A4 CON SEPARACION VISUAL - DIMENSIONES REALES A4 (210mm x 297mm = 793.7008px x 1122.5197px) */
         html.a4-page-mode, html.a4-page-mode body {
             background-color: #EEF2F6 !important;
             width: 100% !important;
@@ -236,10 +236,10 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
             background-color: #000000 !important;
         }
         html.a4-page-mode #editor-container {
-            width: 820px !important;
-            min-width: 820px !important;
-            max-width: 820px !important;
-            min-height: 1267px !important;
+            width: calc(210mm + 26px) !important;
+            min-width: calc(210mm + 26px) !important;
+            max-width: calc(210mm + 26px) !important;
+            min-height: calc(297mm + 164px) !important;
             margin: 0 auto !important;
             padding: 24px 13px 140px 13px !important;
             box-sizing: border-box !important;
@@ -247,23 +247,24 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
         }
         html.a4-page-mode #editor {
             position: relative !important;
-            width: 794px !important;
-            min-height: 1123px !important;
+            width: 210mm !important;
+            min-height: 297mm !important;
             margin: 0 auto !important;
         }
         html.a4-page-mode .ProseMirror {
             display: flow-root !important;
-            width: 794px !important;
-            min-width: 794px !important;
-            max-width: 794px !important;
-            min-height: 1123px !important;
+            width: 210mm !important;
+            min-width: 210mm !important;
+            max-width: 210mm !important;
+            min-height: 297mm !important;
             cursor: text;
-            padding: 25mm 30mm !important;
+            padding: 25.4mm !important;
             box-sizing: border-box !important;
             border-radius: 4px !important;
-            font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
-            font-size: 14px !important;
-            line-height: 1.7 !important;
+            font-family: Aptos, 'Aptos Display', Calibri, Carlito, 'Segoe UI', 'Liberation Sans', Arial, sans-serif !important;
+            font-size: 12pt !important;
+            line-height: 1.08 !important;
+            text-align: left;
             background-color: #FFFFFF !important;
             border: 1px solid #E2E8F0 !important;
             box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08) !important;
@@ -281,11 +282,38 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
             height: 0 !important;
         }
         html.a4-page-mode .ProseMirror p {
-            font-size: 14px !important;
-            line-height: 1.7 !important;
-            margin-top: 0.25rem !important;
-            margin-bottom: 0.5rem !important;
+            font-size: 12pt !important;
+            line-height: 1.08 !important;
             width: 100%;
+        }
+        html.a4-page-mode .ProseMirror > p {
+            margin-top: 0pt;
+            margin-bottom: 8pt;
+        }
+        html.a4-page-mode .ProseMirror h1 {
+            font-size: 16pt !important;
+            line-height: 1.15 !important;
+            margin-top: 12pt;
+            margin-bottom: 4pt;
+        }
+        html.a4-page-mode .ProseMirror h2 {
+            font-size: 14pt !important;
+            line-height: 1.15 !important;
+            margin-top: 10pt;
+            margin-bottom: 4pt;
+        }
+        html.a4-page-mode .ProseMirror h3 {
+            font-size: 12pt !important;
+            line-height: 1.15 !important;
+            margin-top: 8pt;
+            margin-bottom: 2pt;
+        }
+        html.a4-page-mode .ProseMirror pre {
+            font-size: 10pt !important;
+        }
+        html.a4-page-mode .ProseMirror blockquote {
+            padding: 5.4pt 10.2pt 5.4pt 12pt;
+            margin: 10.2pt 0;
         }
         html.dark.a4-page-mode .ProseMirror {
             background-color: #16181D !important;
@@ -505,7 +533,7 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
             position: absolute;
             top: 0;
             left: 0;
-            width: 794px;
+            width: 210mm;
             pointer-events: none;
             z-index: 25;
             transition: opacity 0.32s ease;
@@ -1164,10 +1192,15 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
 
         /* ─── Tablas en Móvil ─── */
         .tableWrapper {
-            overflow-x: auto;
-            -webkit-overflow-scrolling: touch;
-            margin: 12px 0;
+            display: block;
+            width: 100%;
             max-width: 100%;
+            overflow-x: auto !important;
+            overflow-y: visible;
+            -webkit-overflow-scrolling: touch;
+            touch-action: pan-x pan-y;
+            overscroll-behavior-x: contain;
+            margin: 12px 0;
         }
         .veyra-table {
             border-collapse: collapse;
@@ -1183,13 +1216,11 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
         .veyra-table[align="center"]:not([style*="width"]) {
             min-width: unset !important;
             width: fit-content !important;
-            max-width: 100% !important;
         }
         .veyra-table[data-table-align="right"]:not([style*="width"]),
         .veyra-table[align="right"]:not([style*="width"]) {
             min-width: unset !important;
             width: fit-content !important;
-            max-width: 100% !important;
         }
         .veyra-table[data-table-align="center"],
         .veyra-table[align="center"] {
@@ -1258,6 +1289,249 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
         .veyra-table[data-table-style="compact"] th {
             padding: 3px 6px !important;
             font-size: 11.5px;
+        }
+        .veyra-table td,
+        .veyra-table th {
+            position: relative;
+        }
+        .veyra-table .veyra-formula-cell::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 0;
+            height: 0;
+            border-style: solid;
+            border-width: 0 7px 7px 0;
+            border-color: transparent var(--accent-primary, #2DD4BF) transparent transparent;
+            pointer-events: none;
+            opacity: 0.9;
+        }
+        .veyra-table .veyra-formula-error {
+            color: #ef4444 !important;
+            font-weight: 600;
+        }
+        .veyra-table td[data-number-format="currency"],
+        .veyra-table th[data-number-format="currency"],
+        .veyra-table td[data-number-format="accounting"],
+        .veyra-table th[data-number-format="accounting"] {
+            text-align: right !important;
+            padding-left: 24px !important;
+            white-space: nowrap;
+        }
+        .veyra-table td[data-number-format="currency"]::before,
+        .veyra-table th[data-number-format="currency"]::before,
+        .veyra-table td[data-number-format="accounting"]::before,
+        .veyra-table th[data-number-format="accounting"]::before {
+            content: attr(data-currency-symbol);
+            position: absolute;
+            left: 9px;
+            top: 50%;
+            transform: translateY(-50%);
+            pointer-events: none;
+            opacity: 0.88;
+            font-variant-numeric: tabular-nums;
+        }
+        .veyra-table td[data-number-format="number"],
+        .veyra-table th[data-number-format="number"],
+        .veyra-table td[data-number-format="percent"],
+        .veyra-table th[data-number-format="percent"] {
+            text-align: right !important;
+            white-space: nowrap;
+        }
+        .veyra-table .veyra-formula-editing-cell,
+        .veyra-table .veyra-ro-cell-selected {
+            box-shadow: inset 0 0 0 2px var(--accent-primary, #2DD4BF) !important;
+            background-color: rgba(45, 212, 191, 0.12) !important;
+        }
+        .veyra-table .veyra-formula-ref-0,
+        .veyra-table .veyra-formula-ref-color-0 {
+            box-shadow: inset 0 0 0 2px #3b82f6 !important;
+            background-color: rgba(59, 130, 246, 0.12) !important;
+        }
+        .veyra-table .veyra-formula-ref-1,
+        .veyra-table .veyra-formula-ref-color-1 {
+            box-shadow: inset 0 0 0 2px #10b981 !important;
+            background-color: rgba(16, 185, 129, 0.12) !important;
+        }
+        .veyra-table .veyra-formula-ref-2,
+        .veyra-table .veyra-formula-ref-color-2 {
+            box-shadow: inset 0 0 0 2px #f59e0b !important;
+            background-color: rgba(245, 158, 11, 0.12) !important;
+        }
+        .veyra-table .veyra-formula-ref-3,
+        .veyra-table .veyra-formula-ref-color-3 {
+            box-shadow: inset 0 0 0 2px #ec4899 !important;
+            background-color: rgba(236, 72, 153, 0.12) !important;
+        }
+        .veyra-ro-formula-pill {
+            position: fixed;
+            left: 14px;
+            right: 14px;
+            bottom: 88px;
+            max-width: 480px;
+            margin: 0 auto;
+            z-index: 9998;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 12px;
+            border-radius: 14px;
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            background: rgba(255, 255, 255, 0.96);
+            color: #18181b;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+            font-size: 13px;
+            line-height: 1.3;
+        }
+        html.dark .veyra-ro-formula-pill,
+        html.amoled .veyra-ro-formula-pill {
+            background: rgba(24, 24, 27, 0.96);
+            color: #f4f4f5;
+            border-color: rgba(255, 255, 255, 0.14);
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+        }
+        .veyra-ro-coord-badge {
+            flex-shrink: 0;
+            padding: 3px 7px;
+            border-radius: 7px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.02em;
+            background: rgba(45, 212, 191, 0.16);
+            color: var(--accent-primary, #0d9488);
+        }
+        html.dark .veyra-ro-coord-badge,
+        html.amoled .veyra-ro-coord-badge {
+            color: var(--accent-primary, #2dd4bf);
+        }
+        .veyra-ro-fx-badge {
+            flex-shrink: 0;
+            font-size: 11px;
+            font-weight: 800;
+            font-style: italic;
+            opacity: 0.8;
+            color: var(--accent-primary, #0d9488);
+        }
+        html.dark .veyra-ro-fx-badge,
+        html.amoled .veyra-ro-fx-badge {
+            color: var(--accent-primary, #2dd4bf);
+        }
+        .veyra-ro-formula-text {
+            flex: 1;
+            min-width: 0;
+            overflow-x: auto;
+            white-space: nowrap;
+            -webkit-overflow-scrolling: touch;
+            font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 12.5px;
+            font-weight: 600;
+        }
+        .veyra-ro-no-formula {
+            flex: 1;
+            min-width: 0;
+            font-size: 12.5px;
+            opacity: 0.72;
+        }
+        .veyra-ro-value-badge {
+            flex-shrink: 0;
+            max-width: 110px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            padding: 2px 7px;
+            border-radius: 6px;
+            font-size: 11.5px;
+            font-weight: 600;
+            background: rgba(148, 163, 184, 0.16);
+        }
+        .veyra-ro-close-btn {
+            flex-shrink: 0;
+            width: 24px;
+            height: 24px;
+            border: none;
+            border-radius: 999px;
+            background: rgba(148, 163, 184, 0.16);
+            color: inherit;
+            font-size: 15px;
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            padding: 0;
+        }
+        .veyra-table .veyra-table-col-label,
+        .veyra-table .veyra-table-row-label {
+            position: absolute;
+            font-size: 9px;
+            font-weight: 700;
+            line-height: 1;
+            padding: 2px 4px;
+            border-radius: 4px;
+            background: #18181b;
+            color: #e4e4e7;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            pointer-events: none;
+            z-index: 25;
+            user-select: none;
+        }
+        .veyra-table .veyra-table-col-label {
+            top: -16px;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+        .veyra-table .veyra-table-row-label {
+            left: -22px;
+            top: 50%;
+            transform: translateY(-50%);
+        }
+        .veyra-table-autocomplete {
+            position: fixed;
+            z-index: 9999;
+            min-width: 220px;
+            max-width: 280px;
+            max-height: 220px;
+            overflow-y: auto;
+            border-radius: 10px;
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            background: rgba(24, 24, 27, 0.96);
+            color: #f4f4f5;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+            padding: 4px;
+            font-family: Inter, system-ui, sans-serif;
+            font-size: 12px;
+        }
+        .veyra-table-autocomplete-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            width: 100%;
+            padding: 6px 8px;
+            border: none;
+            border-radius: 7px;
+            background: transparent;
+            color: inherit;
+            text-align: left;
+            cursor: pointer;
+        }
+        .veyra-table-autocomplete-item.is-active,
+        .veyra-table-autocomplete-item:active {
+            background: rgba(45, 212, 191, 0.18);
+            color: #2dd4bf;
+        }
+        .veyra-table-autocomplete-name {
+            font-weight: 700;
+            font-size: 12px;
+        }
+        .veyra-table-autocomplete-syntax {
+            font-size: 10px;
+            opacity: 0.72;
+            font-family: monospace;
         }
 
         /* ─── Tarjetas de Enlace Web (Bookmarks) en Móvil (Estilo Notion con Portada) ─── */

@@ -269,6 +269,7 @@ export default function SearchScreen() {
                     params: {
                         id: item.id,
                         pageIndex: item.meta.pageIndex !== undefined ? String(item.meta.pageIndex) : undefined,
+                        searchQuery: query.trim() || undefined,
                     },
                 });
                 break;
@@ -401,7 +402,7 @@ export default function SearchScreen() {
                 };
             default:
                 return {
-                    label: 'Veyra',
+                    label: 'Kuraly',
                     icon: Sparkles,
                     color: accent.primary,
                     bg: `${accent.primary}20`,
@@ -527,7 +528,7 @@ export default function SearchScreen() {
                         style={[styles.searchInput, { color: colors.textPrimary }]}
                         value={query}
                         onChangeText={setQuery}
-                        placeholder={language === 'es' ? 'Buscar en Veyra...' : 'Search in Veyra...'}
+                        placeholder={language === 'es' ? 'Buscar en Kuraly...' : 'Search in Kuraly...'}
                         placeholderTextColor={colors.textMuted}
                         autoFocus={true}
                         returnKeyType="search"

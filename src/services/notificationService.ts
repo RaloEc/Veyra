@@ -9,6 +9,10 @@ import { VeyraAlarm } from './veyraAlarm';
 import { getDB } from '../db';
 import { supabase } from '../lib/supabase';
 import { expandOccurrences } from './recurrence/recurrenceEngine';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const POMODORO_NOTIF_ID_KEY = 'kuraly_pomodoro_notif_id_v1';
+const LEGACY_POMODORO_NOTIF_ID_KEY = 'veyra_pomodoro_notif_id_v1';
 
 export const DEFAULT_SOUND_SETTINGS = {
     normal: 'ping_brillante.wav',
@@ -72,7 +76,7 @@ export const NotificationService = {
             let channelName = 'Normal';
             let importance = Notifications.AndroidImportance.HIGH;
             let vibrationPattern = [0, 300, 200, 300];
-            let lightColor = '#3b82f6';
+            let lightColor = '#0D9488';
             let bypassDnd = false;
 
             if (normalizedLevel === 'critical') {
@@ -224,8 +228,15 @@ export const NotificationService = {
     },
 
     async scheduleReminderNotification(reminder: Reminder, soundSettings?: { normal?: string; critical?: string }): Promise<string[]> {
-        const level: ControlLevel = reminder.control_level === 'critical' ? 'critical' : 'normal';
-        let trigger = reminder.due_date_ms;
+        const isViewerShared = reminder.is_shared === 1 && reminder.shared_role === 'viewer';
+        const level: ControlLevel = isViewerShared
+            ? 'normal'
+            : (reminder.control_level === 'critical' ? 'critical' : 'normal');
+        const plainDesc = (reminder.description || '').replace(/<[^>]*>/g, ' ');
+        const isMedical = /#(medicina|medicamento|medicamentos|salud)\b/i.test(`${reminder.title || ''} ${plainDesc}`);
+        const medicalEscalationMs = reminder.is_shared === 1 && isMedical ? 3 * 60 * 1000 : 0;
+
+        let trigger = reminder.due_date_ms + medicalEscalationMs;
         if (reminder.event_id) {
             try {
                 const db = await getDB();
@@ -293,6 +304,12 @@ export const NotificationService = {
 
         const t = i18n.t.bind(i18n);
         const descriptionBody = stripHtml(reminder.description || '');
+        const notifTitle =
+            reminder.is_shared === 1 && reminder.shared_owner_name
+                ? isMedical
+                    ? `💊 ${reminder.shared_owner_name} aún no confirma: ${reminder.title}`
+                    : `De ${reminder.shared_owner_name}: ${reminder.title}`
+                : reminder.title;
 
         const isPersistent = level === 'critical';
 
@@ -301,16 +318,16 @@ export const NotificationService = {
             : [0, 300, 200, 300];
 
         const baseContent = {
-            title: reminder.title,
+            title: notifTitle,
             body: descriptionBody || t('notifications.default_body'),
             data: {
                 reminderId: reminder.id,
-                url: `veyra://confirm/${reminder.id}`,
+                url: `kuraly://confirm/${reminder.id}`,
             },
             channelId,
             sound: soundFile, // Usado en iOS
             vibrate: vibrationPattern, // Usado explícitamente en Android
-            categoryIdentifier: 'REMINDER_ACTION',
+            ...(isViewerShared ? {} : { categoryIdentifier: 'REMINDER_ACTION' }),
             priority: level === 'critical'
                 ? Notifications.AndroidNotificationPriority.MAX
                 : Notifications.AndroidNotificationPriority.HIGH,
@@ -479,7 +496,7 @@ export const NotificationService = {
                 body: t('notifications.overdue_body'),
                 data: {
                     reminderId: reminder.id,
-                    url: `veyra://confirm/${reminder.id}`,
+                    url: `kuraly://confirm/${reminder.id}`,
                 },
                 sound: soundFile,
                 vibrate: vibrationPattern,
@@ -582,7 +599,7 @@ export const NotificationService = {
                             data: {
                                 eventId: event.id,
                                 noteId: event.note_id || undefined,
-                                url: `veyra://event/${event.id}`,
+                                url: `kuraly://event/${event.id}`,
                             },
                             sound: DEFAULT_SOUND_SETTINGS.normal,
                             priority: Notifications.AndroidNotificationPriority.HIGH,
@@ -698,6 +715,79 @@ export const NotificationService = {
             }
         } catch (error) {
             console.warn('[NotificationService] Error al desregistrar push token:', error);
+        }
+    },
+
+    /**
+     * Cancela cualquier notificación programada del Modo Enfoque (Pomodoro).
+     */
+    async cancelPomodoroNotification(): Promise<void> {
+        try {
+            const storedId =
+                (await AsyncStorage.getItem(POMODORO_NOTIF_ID_KEY)) ??
+                (await AsyncStorage.getItem(LEGACY_POMODORO_NOTIF_ID_KEY));
+            if (storedId) {
+                await Notifications.cancelScheduledNotificationAsync(storedId).catch(() => {});
+                await AsyncStorage.removeItem(POMODORO_NOTIF_ID_KEY);
+                await AsyncStorage.removeItem(LEGACY_POMODORO_NOTIF_ID_KEY);
+            }
+            const scheduled = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
+            for (const notif of scheduled) {
+                if ((notif.content?.data as any)?.type === 'pomodoro_complete') {
+                    await Notifications.cancelScheduledNotificationAsync(notif.identifier).catch(() => {});
+                }
+            }
+        } catch (error) {
+            console.warn('[NotificationService] Error cancelando notificación de Pomodoro:', error);
+        }
+    },
+
+    /**
+     * Programa una notificación normal (visible en pantalla de bloqueo) para cuando finalice el bloque de Modo Enfoque.
+     */
+    async schedulePomodoroNotification(
+        mode: 'work' | 'shortBreak' | 'longBreak',
+        endTimeMs: number,
+        soundFilename?: string
+    ): Promise<void> {
+        try {
+            await this.cancelPomodoroNotification();
+            if (!endTimeMs || endTimeMs <= Date.now()) return;
+
+            const soundFile = soundFilename || DEFAULT_SOUND_SETTINGS.normal;
+            const channelId = await this.ensureChannel('normal', soundFile);
+
+            const isWork = mode === 'work';
+            const title = isWork ? '¡Enfoque completado!' : '¡Descanso terminado!';
+            const body = isWork
+                ? 'Tómate una pausa para despejarte.'
+                : 'Listo para iniciar un nuevo bloque de enfoque.';
+
+            const notifId = await Notifications.scheduleNotificationAsync({
+                content: {
+                    title,
+                    body,
+                    data: {
+                        type: 'pomodoro_complete',
+                        mode,
+                        url: 'kuraly://',
+                    },
+                    sound: soundFile,
+                    vibrate: [0, 300, 200, 300],
+                    priority: Notifications.AndroidNotificationPriority.HIGH,
+                    interruptionLevel: 'active' as any,
+                    autoDismiss: true,
+                },
+                trigger: {
+                    type: Notifications.SchedulableTriggerInputTypes.DATE,
+                    date: new Date(endTimeMs),
+                    channelId,
+                },
+            });
+
+            await AsyncStorage.setItem(POMODORO_NOTIF_ID_KEY, notifId);
+        } catch (error) {
+            console.warn('[NotificationService] Error programando notificación de Pomodoro:', error);
         }
     },
 };

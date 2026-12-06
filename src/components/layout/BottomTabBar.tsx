@@ -77,6 +77,7 @@ import {
     FolderPlus,
     User,
     Search,
+    RotateCcw,
 } from '@tamagui/lucide-icons';
 
 import { useScreenInsets } from '../../hooks/useScreenInsets';
@@ -421,12 +422,14 @@ function BottomTabBarComponent() {
         proposal,
         error,
         successMessage,
+        chatMessages,
         processPrompt,
         processAudioPrompt,
         processMediaPrompt,
         confirmProposal,
         cancelProposal,
         clearMessages,
+        clearChat,
         updateProposalData,
         toggleBatchItem,
         updateBatchItemData,
@@ -561,15 +564,17 @@ function BottomTabBarComponent() {
                 }
             }
         } else if (showAttachMenu) {
-            targetHeight = 244 + attachmentsHeight + extraInputHeight + (error || successMessage ? 26 : 0);
-        } else if (error || successMessage) {
-            targetHeight = 186 + attachmentsHeight + extraInputHeight;
+            const chatExtra = chatMessages.length > 0 ? Math.min(240, 68 + chatMessages.length * 38) : 0;
+            targetHeight = Math.min(maxDockHeight, 244 + attachmentsHeight + extraInputHeight + chatExtra + (error || successMessage ? 26 : 0));
+        } else if (error || successMessage || chatMessages.length > 0) {
+            const chatExtra = chatMessages.length > 0 ? Math.min(240, 68 + chatMessages.length * 38) : 0;
+            targetHeight = Math.min(maxDockHeight, 160 + attachmentsHeight + extraInputHeight + chatExtra + (error || successMessage ? 26 : 0));
         }
         createHeightShared.value = withTiming(targetHeight, {
             duration: 180,
             easing: Easing.out(Easing.cubic),
         });
-    }, [proposal, expandedSection, showAttachMenu, error, successMessage, maxDockHeight, pendingAttachments.length, inputBoxHeight]);
+    }, [proposal, expandedSection, showAttachMenu, error, successMessage, chatMessages.length, maxDockHeight, pendingAttachments.length, inputBoxHeight]);
 
     // Desplazamiento reactivo con el teclado en dispositivos móviles
     useEffect(() => {
@@ -1104,7 +1109,10 @@ function BottomTabBarComponent() {
             setInputPrompt('');
             await processMediaPrompt(mediaList, primaryMime, userText || undefined);
         } else if (userText) {
-            await processPrompt(userText);
+            const res = await processPrompt(userText);
+            if (res?.action === 'clarify') {
+                setInputPrompt('');
+            }
         }
     };
 
@@ -1760,8 +1768,8 @@ function BottomTabBarComponent() {
                 Alert.alert(
                     language === 'es' ? 'Permiso de Micrófono' : 'Microphone Permission',
                     language === 'es'
-                        ? 'Veyra requiere acceso al micrófono para registrar notas o recordatorios por voz.'
-                        : 'Veyra requires microphone access to record voice reminders.'
+                        ? 'Kuraly requiere acceso al micrófono para registrar notas o recordatorios por voz.'
+                        : 'Kuraly requires microphone access to record voice reminders.'
                 );
                 return;
             }
@@ -3057,7 +3065,7 @@ function BottomTabBarComponent() {
                                 <Text style={[styles.createTitleText, { color: colors.textPrimary }]}>
                                     {proposal
                                         ? (language === 'es' ? 'Propuesta de IA' : 'AI Proposal')
-                                        : (language === 'es' ? 'Crear con Veyra' : 'Create with Veyra')}
+                                        : (language === 'es' ? 'Crear con Kuraly' : 'Create with Kuraly')}
                                 </Text>
                             </View>
                             <TouchableOpacity
@@ -3503,6 +3511,72 @@ function BottomTabBarComponent() {
                                                 {`${pendingAttachments.length}/3`}
                                             </Text>
                                         </View>
+                                    </View>
+                                )}
+
+                                {/* Mini-chat contextual para aclaraciones de Kuraly (arriba del input) */}
+                                {chatMessages.length > 0 && (
+                                    <View style={styles.createChatContainer}>
+                                        <View style={styles.createChatHeader}>
+                                            <TouchableOpacity
+                                                onPress={() => {
+                                                    clearChat();
+                                                    clearMessages();
+                                                }}
+                                                style={styles.createChatResetBtn}
+                                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                            >
+                                                <RotateCcw size={11} color={colors.textMuted as any} />
+                                                <Text style={[styles.createChatResetText, { color: colors.textMuted }]}>
+                                                    {language === 'es' ? 'Reiniciar' : 'Reset'}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                        <ScrollView
+                                            style={styles.createChatScroll}
+                                            contentContainerStyle={styles.createChatScrollContent}
+                                            showsVerticalScrollIndicator={false}
+                                            nestedScrollEnabled
+                                        >
+                                            {chatMessages.map((msg) => (
+                                                <View
+                                                    key={msg.id}
+                                                    style={[
+                                                        styles.createChatBubbleWrap,
+                                                        msg.role === 'user'
+                                                            ? styles.createChatBubbleWrapUser
+                                                            : styles.createChatBubbleWrapAssistant,
+                                                    ]}
+                                                >
+                                                    <View
+                                                        style={[
+                                                            styles.createChatBubble,
+                                                            msg.role === 'user'
+                                                                ? [
+                                                                      styles.createChatBubbleUser,
+                                                                      {
+                                                                          backgroundColor: `${accent.primary}22`,
+                                                                          borderColor: `${accent.primary}40`,
+                                                                      },
+                                                                  ]
+                                                                : [
+                                                                      styles.createChatBubbleAssistant,
+                                                                      {
+                                                                          backgroundColor: isDark
+                                                                              ? 'rgba(255,255,255,0.07)'
+                                                                              : '#FFFFFF',
+                                                                          borderColor: dockBorder,
+                                                                      },
+                                                                  ],
+                                                        ]}
+                                                    >
+                                                        <Text style={[styles.createChatBubbleText, { color: colors.textPrimary }]}>
+                                                            {msg.text}
+                                                        </Text>
+                                                    </View>
+                                                </View>
+                                            ))}
+                                        </ScrollView>
                                     </View>
                                 )}
 
@@ -4345,6 +4419,59 @@ const styles = StyleSheet.create({
         fontSize: 12.5,
         fontWeight: '600',
         letterSpacing: -0.1,
+    },
+    createChatContainer: {
+        paddingHorizontal: 2,
+        paddingVertical: 2,
+        marginBottom: 8,
+    },
+    createChatHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'flex-end',
+        marginBottom: 6,
+    },
+    createChatResetBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+    },
+    createChatResetText: {
+        fontSize: 11,
+        fontWeight: '500',
+    },
+    createChatScroll: {
+        maxHeight: 195,
+    },
+    createChatScrollContent: {
+        gap: 6,
+    },
+    createChatBubbleWrap: {
+        flexDirection: 'row',
+    },
+    createChatBubbleWrapUser: {
+        justifyContent: 'flex-end',
+    },
+    createChatBubbleWrapAssistant: {
+        justifyContent: 'flex-start',
+    },
+    createChatBubble: {
+        maxWidth: '86%',
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderWidth: 1,
+    },
+    createChatBubbleUser: {
+        borderRadius: 14,
+        borderTopRightRadius: 4,
+    },
+    createChatBubbleAssistant: {
+        borderRadius: 14,
+        borderTopLeftRadius: 4,
+    },
+    createChatBubbleText: {
+        fontSize: 12,
+        lineHeight: 16,
     },
     createErrorRow: {
         flexDirection: 'row',

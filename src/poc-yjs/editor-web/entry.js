@@ -24,6 +24,19 @@ import { AIPromptNodeView } from './aiprompt-nodeview.js';
 import { BookmarkPromptNodeView } from './bookmarkprompt-nodeview.js';
 import { createA4PaginationPlugin, a4PaginationPluginKey, getLiveVirtualBreaks } from './a4PaginationPlugin.js';
 import { calculateParagraphSplit } from './lineBreakMeasurer.js';
+import {
+    createTableFormulaPlugin,
+    handleTableFormulaEnterKey,
+    handleTableFormulaTabKey,
+    applyNumberFormatToSelection,
+    adjustNumberDecimalsInSelection,
+    getActiveCellNumberFormat,
+    getSmartAutoSumRange,
+    startCellFormulaEdit,
+    commitCellFormula,
+    cancelCellFormula,
+    inspectTableCellAtDOM,
+} from './TableFormulaPlugin.ts';
 import * as Y from 'yjs';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import { ySyncPluginKey, yCursorPluginKey, absolutePositionToRelativePosition, yXmlFragmentToProseMirrorRootNode } from 'y-prosemirror';
@@ -108,21 +121,72 @@ const FontSize = Extension.create({
 // ═══════════════════════════════════════════════════════════════
 // EXTENSIONES DE TABLAS PARA MÓVIL
 // ═══════════════════════════════════════════════════════════════
+function createSharedCellAttributes() {
+    return {
+        backgroundColor: {
+            default: null,
+            parseHTML: element => element.style.backgroundColor || element.getAttribute('data-background-color') || null,
+            renderHTML: attributes => {
+                if (!attributes.backgroundColor) return {};
+                return {
+                    style: `background-color: ${attributes.backgroundColor};`,
+                    'data-background-color': attributes.backgroundColor,
+                };
+            },
+        },
+        formula: {
+            default: null,
+            parseHTML: element => element.getAttribute('data-formula') || null,
+            renderHTML: attributes => {
+                if (!attributes.formula) return {};
+                return {
+                    'data-formula': attributes.formula,
+                    'data-is-formula': 'true',
+                };
+            },
+        },
+        numberFormat: {
+            default: null,
+            parseHTML: element => element.getAttribute('data-number-format') || null,
+            renderHTML: attributes => {
+                if (!attributes.numberFormat || attributes.numberFormat === 'general') return {};
+                return { 'data-number-format': attributes.numberFormat };
+            },
+        },
+        numberDecimals: {
+            default: null,
+            parseHTML: element => {
+                const raw = element.getAttribute('data-number-decimals');
+                if (raw === null) return null;
+                const parsed = Number.parseInt(raw, 10);
+                return Number.isFinite(parsed) ? parsed : null;
+            },
+            renderHTML: attributes => {
+                if (typeof attributes.numberDecimals !== 'number') return {};
+                return { 'data-number-decimals': String(attributes.numberDecimals) };
+            },
+        },
+        currencySymbol: {
+            default: null,
+            parseHTML: element => element.getAttribute('data-currency-symbol') || null,
+            renderHTML: attributes => {
+                if (attributes.currencySymbol) {
+                    return { 'data-currency-symbol': attributes.currencySymbol };
+                }
+                if (attributes.numberFormat === 'currency' || attributes.numberFormat === 'accounting') {
+                    return { 'data-currency-symbol': '$' };
+                }
+                return {};
+            },
+        },
+    };
+}
+
 const CustomTableCell = TableCell.extend({
     addAttributes() {
         return {
             ...this.parent?.(),
-            backgroundColor: {
-                default: null,
-                parseHTML: element => element.style.backgroundColor || element.getAttribute('data-background-color') || null,
-                renderHTML: attributes => {
-                    if (!attributes.backgroundColor) return {};
-                    return {
-                        style: `background-color: ${attributes.backgroundColor};`,
-                        'data-background-color': attributes.backgroundColor,
-                    };
-                },
-            },
+            ...createSharedCellAttributes(),
         };
     },
 });
@@ -131,17 +195,7 @@ const CustomTableHeader = TableHeader.extend({
     addAttributes() {
         return {
             ...this.parent?.(),
-            backgroundColor: {
-                default: null,
-                parseHTML: element => element.style.backgroundColor || element.getAttribute('data-background-color') || null,
-                renderHTML: attributes => {
-                    if (!attributes.backgroundColor) return {};
-                    return {
-                        style: `background-color: ${attributes.backgroundColor};`,
-                        'data-background-color': attributes.backgroundColor,
-                    };
-                },
-            },
+            ...createSharedCellAttributes(),
         };
     },
 });
@@ -181,8 +235,38 @@ const CustomTable = Table.extend({
             },
         };
     },
+    addKeyboardShortcuts() {
+        return {
+            ...this.parent?.(),
+            Tab: () => {
+                if (handleTableFormulaTabKey(this.editor.view)) {
+                    return true;
+                }
+                return this.editor.commands.goToNextCell();
+            },
+            Enter: () => {
+                if (handleTableFormulaEnterKey(this.editor.view, false)) {
+                    return true;
+                }
+                return false;
+            },
+            'Shift-Enter': () => {
+                if (handleTableFormulaEnterKey(this.editor.view, true)) {
+                    return true;
+                }
+                return false;
+            },
+        };
+    },
+    addProseMirrorPlugins() {
+        return [
+            createTableFormulaPlugin(),
+            ...(this.parent?.() || []),
+        ];
+    },
 }).configure({
     resizable: false, // En móvil desactivado para permitir scroll horizontal fluido sin bloqueos táctiles
+    renderWrapper: true, // Envuelve siempre la tabla en .tableWrapper para permitir scroll horizontal
     HTMLAttributes: {
         class: 'veyra-table',
     },
@@ -980,6 +1064,27 @@ function getToolbarState() {
             } catch (e) { }
             return 'left';
         })(),
+        numberFormat: (() => {
+            if (!editor.isActive('table')) return 'general';
+            try {
+                return getActiveCellNumberFormat(editor).format || 'general';
+            } catch (e) {
+                return 'general';
+            }
+        })(),
+        cellFormula: (() => {
+            if (!editor.isActive('table')) return null;
+            try {
+                const { $from } = editor.state.selection;
+                for (let d = $from.depth; d > 0; d--) {
+                    const n = $from.node(d);
+                    if (n.type.name === 'tableCell' || n.type.name === 'tableHeader') {
+                        return n.attrs?.formula || null;
+                    }
+                }
+            } catch (e) { }
+            return null;
+        })(),
         textAlign: editor.isActive({ textAlign: 'center' })
             ? 'center'
             : editor.isActive({ textAlign: 'right' })
@@ -1440,6 +1545,27 @@ function initEditor(fragmentName) {
                         }
                     }
                 }
+            }
+
+            // Inspección de celdas de tabla en modo visualización (solo lectura)
+            if (!editor.isEditable) {
+                const clickedLink = target && target.closest ? target.closest('a[href]') : null;
+                if (clickedLink) {
+                    return;
+                }
+                const cellEl = target && target.closest ? target.closest('.veyra-table td, .veyra-table th') : null;
+                if (cellEl) {
+                    const inspected = inspectTableCellAtDOM(editor.view, cellEl);
+                    if (inspected && inspected.formula) {
+                        if (roInspectedCellPos === inspected.cellPos) {
+                            clearReadOnlyCellInspector();
+                        } else {
+                            showReadOnlyCellInspector(inspected);
+                        }
+                        return;
+                    }
+                }
+                clearReadOnlyCellInspector();
             }
         });
         editor.view.dom.addEventListener('keyup', () => {
@@ -2289,8 +2415,106 @@ window.veyraSetUser = function (name, color, isEditing, userId) {
     window.veyraBroadcastAwareness();
 };
 
+let roInspectedCellPos = null;
+let roHighlightedEls = [];
+let roInspectorPill = null;
+
+function clearReadOnlyCellInspector() {
+    roInspectedCellPos = null;
+    for (let i = 0; i < roHighlightedEls.length; i++) {
+        const item = roHighlightedEls[i];
+        if (item && item.el) {
+            item.el.classList.remove(item.cls);
+        }
+    }
+    roHighlightedEls = [];
+    if (roInspectorPill && roInspectorPill.parentNode) {
+        roInspectorPill.parentNode.removeChild(roInspectorPill);
+    }
+    roInspectorPill = null;
+}
+
+function showReadOnlyCellInspector(info) {
+    clearReadOnlyCellInspector();
+    if (!info || !editor || !editor.view) return;
+
+    roInspectedCellPos = info.cellPos;
+
+    try {
+        const selectedDom = editor.view.nodeDOM(info.cellPos);
+        if (selectedDom && selectedDom.classList) {
+            selectedDom.classList.add('veyra-ro-cell-selected');
+            roHighlightedEls.push({ el: selectedDom, cls: 'veyra-ro-cell-selected' });
+        }
+        if (Array.isArray(info.refCells)) {
+            for (let i = 0; i < info.refCells.length; i++) {
+                const ref = info.refCells[i];
+                const refDom = editor.view.nodeDOM(ref.cellPos);
+                if (refDom && refDom.classList) {
+                    const cls = `veyra-formula-ref-${ref.colorIndex % 4}`;
+                    refDom.classList.add(cls);
+                    roHighlightedEls.push({ el: refDom, cls });
+                }
+            }
+        }
+    } catch (_) { }
+
+    if (typeof document === 'undefined' || !document.body) return;
+
+    const pill = document.createElement('div');
+    pill.className = 'veyra-ro-formula-pill';
+    pill.addEventListener('click', (ev) => ev.stopPropagation());
+
+    const coordBadge = document.createElement('span');
+    coordBadge.className = 'veyra-ro-coord-badge';
+    coordBadge.textContent = info.coord || '';
+    pill.appendChild(coordBadge);
+
+    if (info.formula) {
+        const fxBadge = document.createElement('span');
+        fxBadge.className = 'veyra-ro-fx-badge';
+        fxBadge.textContent = 'fx';
+        pill.appendChild(fxBadge);
+
+        const formulaEl = document.createElement('span');
+        formulaEl.className = 'veyra-ro-formula-text';
+        formulaEl.textContent = info.formula;
+        pill.appendChild(formulaEl);
+
+        if (info.displayValue) {
+            const valBadge = document.createElement('span');
+            valBadge.className = 'veyra-ro-value-badge';
+            valBadge.textContent = `= ${info.displayValue}`;
+            pill.appendChild(valBadge);
+        }
+    } else {
+        const noFormulaEl = document.createElement('span');
+        noFormulaEl.className = 'veyra-ro-no-formula';
+        noFormulaEl.textContent = 'Sin función';
+        pill.appendChild(noFormulaEl);
+    }
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'veyra-ro-close-btn';
+    closeBtn.setAttribute('aria-label', 'Cerrar');
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        clearReadOnlyCellInspector();
+    });
+    pill.appendChild(closeBtn);
+
+    document.body.appendChild(pill);
+    roInspectorPill = pill;
+}
+
 window.veyraSetEditing = function (isEditing) {
     const editing = Boolean(isEditing);
+    if (editing) {
+        clearReadOnlyCellInspector();
+    }
     if (currentUser) {
         currentUser.isEditing = editing;
     }
@@ -3044,6 +3268,43 @@ window.veyraSetTableAlign = function (align) {
     }
 };
 
+window.veyraTableApplyFormula = function (presetId, snippet) {
+    if (!editor) return;
+    let initial = snippet || '=';
+    if (presetId === 'sum') {
+        const smartRange = getSmartAutoSumRange(editor);
+        if (smartRange) {
+            initial = `=SUMA(${smartRange})`;
+        }
+    }
+    startCellFormulaEdit(editor, initial, 'cell');
+    notifyToolbarStateChanged();
+};
+
+window.veyraTableApplyNumberFormat = function (config) {
+    if (!editor) return;
+    applyNumberFormatToSelection(editor, config || { format: 'general' });
+    notifyToolbarStateChanged();
+};
+
+window.veyraTableAdjustDecimals = function (delta) {
+    if (!editor) return;
+    adjustNumberDecimalsInSelection(editor, delta === -1 ? -1 : 1);
+    notifyToolbarStateChanged();
+};
+
+window.veyraTableCommitFormula = function () {
+    if (!editor) return;
+    commitCellFormula(editor);
+    notifyToolbarStateChanged();
+};
+
+window.veyraTableCancelFormula = function () {
+    if (!editor) return;
+    cancelCellFormula(editor);
+    notifyToolbarStateChanged();
+};
+
 // ═══════════════════════════════════════════════════════════════
 // MENÚ SLASH (/) PARA MÓVIL
 // ═══════════════════════════════════════════════════════════════
@@ -3531,6 +3792,13 @@ if (typeof window !== 'undefined' && window.visualViewport) {
     } catch (_) { }
 }
 
+const A4_MM_TO_PX = 96 / 25.4;
+const A4_WIDTH_PX = 210 * A4_MM_TO_PX;       // 793.7007874015748px
+const A4_HEIGHT_PX = 297 * A4_MM_TO_PX;      // 1122.5196850393702px
+const A4_PAGE_GAP_PX = 36;
+const A4_STRIDE_PX = A4_HEIGHT_PX + A4_PAGE_GAP_PX; // 1158.5196850393702px
+const A4_MARGIN_PX = 25.4 * A4_MM_TO_PX;     // 96px exacto (25.4mm)
+
 function applyVeyraA4Zoom() {
     const isA4 = document.documentElement && document.documentElement.classList.contains('a4-page-mode');
     const container = document.getElementById('editor-container');
@@ -3546,9 +3814,9 @@ function applyVeyraA4Zoom() {
     }
 
     const rawScreenW = veyraA4ExplicitScreenWidth || (window.visualViewport ? window.visualViewport.width : null) || (window.screen ? window.screen.width : null) || (document.documentElement ? document.documentElement.clientWidth : 390);
-    const A4_TOTAL_WIDTH = 820; // 794px hoja + 26px padding
+    const A4_TOTAL_WIDTH = A4_WIDTH_PX + 26; // 210mm hoja + 26px padding
 
-    const targetScreenW = Math.min(rawScreenW, 820);
+    const targetScreenW = Math.min(rawScreenW, A4_TOTAL_WIDTH);
     if (targetScreenW < A4_TOTAL_WIDTH) {
         veyraA4FitScale = Math.min(1, Math.max(0.2, (targetScreenW - 8) / A4_TOTAL_WIDTH));
     } else {
@@ -3567,8 +3835,8 @@ function applyVeyraA4Zoom() {
 let veyraA4HeaderFooterConfig = {
     differentFirstPage: false,
     oddEvenDifferent: false,
-    headerTopCm: 1.25,
-    footerBottomCm: 1.25,
+    headerTopCm: 1.27,
+    footerBottomCm: 1.27,
     header: { left: '', center: '', right: '', images: [] },
     footer: { left: '', center: '', right: '', images: [] },
     firstPageHeader: { left: '', center: '', right: '', images: [] },
@@ -3621,7 +3889,7 @@ function resolveVeyraPageBand(cfg, kind, pageNumber) {
 }
 
 function getEffectiveZoneHeightPx(config, zone) {
-    const defaultMarginPx = 95; // 2,5 cm
+    const defaultMarginPx = A4_MARGIN_PX; // 25.4mm (96px exacto)
     if (!config || typeof config !== 'object') return defaultMarginPx;
     const manualHeight = zone === 'header' ? config.customHeaderHeightPx : config.customFooterHeightPx;
     const baseMarginPx = manualHeight ? Math.max(48, Math.min(260, manualHeight)) : defaultMarginPx;
@@ -3672,8 +3940,8 @@ function renderVeyraBandHtml(kind, pageIdx, totalPages, A4_HEIGHT_PX, STRIDE, ma
     const images = Array.isArray(band.images) ? band.images : [];
     const hasAnyContent = Boolean(leftTxt.trim() || centerTxt.trim() || rightTxt.trim() || images.length > 0);
 
-    const scaleX = pmWidth > 0 ? pmWidth / 794 : 1;
-    const scaleY = marginVPx > 0 ? marginVPx / 95 : scaleX;
+    const scaleX = pmWidth > 0 ? pmWidth / A4_WIDTH_PX : 1;
+    const scaleY = marginVPx > 0 ? marginVPx / A4_MARGIN_PX : scaleX;
 
     const topPx = kind === 'header'
         ? pageIdx * STRIDE
@@ -3817,17 +4085,17 @@ function runVeyraA4Pagination() {
     const pm = editorEl.querySelector('.ProseMirror');
     if (!pm) return;
     if (pm.children.length === 0) {
-        pm.style.setProperty('min-height', '1123px', 'important');
-        editorEl.style.setProperty('min-height', '1123px', 'important');
+        pm.style.setProperty('min-height', `${A4_HEIGHT_PX}px`, 'important');
+        editorEl.style.setProperty('min-height', `${A4_HEIGHT_PX}px`, 'important');
         if (overlayEl) {
             overlayEl.style.display = 'block';
             const hfCfgStr = JSON.stringify(veyraA4HeaderFooterConfig);
-            const nextOverlayKey = `0|1|794|95|${veyraNoteTitle}|${veyraAuthorName}|${hfCfgStr}`;
+            const nextOverlayKey = `0|1|${A4_WIDTH_PX}|${A4_MARGIN_PX}|${veyraNoteTitle}|${veyraAuthorName}|${hfCfgStr}`;
             if (veyraA4LastBreaks !== nextOverlayKey) {
                 veyraA4LastBreaks = nextOverlayKey;
                 const bandsParts = [
-                    renderVeyraBandHtml('header', 0, 1, 1123, 1159, 95, 113, 794),
-                    renderVeyraBandHtml('footer', 0, 1, 1123, 1159, 95, 113, 794)
+                    renderVeyraBandHtml('header', 0, 1, A4_HEIGHT_PX, A4_STRIDE_PX, A4_MARGIN_PX, A4_MARGIN_PX, A4_WIDTH_PX),
+                    renderVeyraBandHtml('footer', 0, 1, A4_HEIGHT_PX, A4_STRIDE_PX, A4_MARGIN_PX, A4_MARGIN_PX, A4_WIDTH_PX)
                 ];
                 overlayEl.innerHTML = bandsParts.join('');
                 resolvePrivateOverlayImages(overlayEl);
@@ -3849,11 +4117,10 @@ function runVeyraA4Pagination() {
             document.head.appendChild(styleEl);
         }
 
-        // Dimensiones estándar A4 (exactamente idénticas a la versión Web)
-        const A4_HEIGHT_PX = 1123;
-        const PAGE_GAP_PX = 36;
-        const STRIDE = A4_HEIGHT_PX + PAGE_GAP_PX;
-        const baseMarginVPx = 95; // 25mm estándar
+        // Dimensiones estándar A4 (96 CSS DPI: 210mm x 297mm, márgenes 25.4mm)
+        const PAGE_GAP_PX = A4_PAGE_GAP_PX;
+        const STRIDE = A4_STRIDE_PX;
+        const baseMarginVPx = A4_MARGIN_PX; // 25.4mm exacto (96px)
         const marginVPx = baseMarginVPx;
         const marginTopPx = Math.max(
             48,
@@ -3863,15 +4130,15 @@ function runVeyraA4Pagination() {
             48,
             getEffectiveZoneHeightPx(veyraA4HeaderFooterConfig, 'footer') || baseMarginVPx
         );
-        const marginHPx = 113; // 30mm estándar
-        const pmWidth = 794; // Ancho exacto A4 (210mm)
+        const marginHPx = A4_MARGIN_PX; // 25.4mm exacto (96px)
+        const pmWidth = A4_WIDTH_PX; // Ancho exacto A4 (210mm = 793.7008px)
 
         const prevPmH = pm.offsetHeight;
         const initialA4H = `${Math.max(A4_HEIGHT_PX, prevPmH)}px`;
         pm.style.setProperty('min-height', initialA4H, 'important');
         editorEl.style.setProperty('min-height', initialA4H, 'important');
         const basePaddingRule =
-            marginTopPx !== 95 || marginBottomPx !== 95
+            marginTopPx !== A4_MARGIN_PX || marginBottomPx !== A4_MARGIN_PX
                 ? `html.a4-page-mode .ProseMirror { padding-top: ${marginTopPx}px !important; padding-bottom: ${marginBottomPx}px !important; }`
                 : '';
         styleEl.textContent = basePaddingRule;
@@ -3951,6 +4218,27 @@ function runVeyraA4Pagination() {
         }
 
         try {
+            const buildPushCss = (target, neededVal, baseVal) => {
+                if (target.prop !== 'padding-top') {
+                    return `${target.selector} { ${target.prop}: ${neededVal}px !important; }`;
+                }
+                const pushDelta = Math.max(0, neededVal - baseVal);
+                let cellRules = `padding-top: ${neededVal}px !important; vertical-align: top !important;`;
+                let extraRowCss = '';
+                if (pushDelta > 12) {
+                    cellRules += ` background-image: linear-gradient(to bottom, var(--table-custom-border, #cbd5e1) 1px, transparent 1px) !important; background-position: 0 ${pushDelta}px !important; background-repeat: no-repeat !important; background-size: 100% 1px !important;`;
+                    const rowSelector = target.selector
+                        .split(',')
+                        .map((part) => part.trim().replace(/\s*>\s*(td|th)$/, ''))
+                        .filter(Boolean)
+                        .join(', ');
+                    if (rowSelector) {
+                        extraRowCss = `\n${rowSelector} { clip-path: inset(${pushDelta}px -2px -2px -2px) !important; }`;
+                    }
+                }
+                return `${target.selector} { ${cellRules} }${extraRowCss}`;
+            };
+
             const applyPush = (target, desiredTop) => {
                 const pRect = pm.getBoundingClientRect();
                 const tRect = target.topEl.getBoundingClientRect();
@@ -3958,9 +4246,8 @@ function runVeyraA4Pagination() {
                 const cs = window.getComputedStyle(target.targetEl);
                 const baseVal = parseFloat(target.prop === 'margin-top' ? cs.marginTop : cs.paddingTop) || 0;
                 let neededVal = Math.max(0, Math.round(baseVal + (desiredTop - currentTop)));
-                const extraRule = target.prop === 'padding-top' ? ' vertical-align: top !important;' : '';
                 const ruleIndex = rules.length;
-                rules.push(`${target.selector} { ${target.prop}: ${neededVal}px !important;${extraRule} }`);
+                rules.push(buildPushCss(target, neededVal, baseVal));
                 styleEl.textContent = rules.join('\n');
 
                 const vPmRect = pm.getBoundingClientRect();
@@ -3969,7 +4256,7 @@ function runVeyraA4Pagination() {
                 const diff = Math.round(desiredTop - actualTop);
                 if (Math.abs(diff) > 1) {
                     neededVal = Math.max(0, neededVal + diff);
-                    rules[ruleIndex] = `${target.selector} { ${target.prop}: ${neededVal}px !important;${extraRule} }`;
+                    rules[ruleIndex] = buildPushCss(target, neededVal, baseVal);
                     styleEl.textContent = rules.join('\n');
                 }
             };
@@ -4198,9 +4485,9 @@ window.veyraSetPageFormat = function (format, fromRemoteOrInit) {
             root.classList.add('a4-page-mode');
             if (document.body) document.body.classList.add('a4-page-mode');
             const pm = document.querySelector('.ProseMirror');
-            if (pm) pm.style.setProperty('min-height', '1123px', 'important');
+            if (pm) pm.style.setProperty('min-height', `${A4_HEIGHT_PX}px`, 'important');
             const ed = document.getElementById('editor');
-            if (ed) ed.style.setProperty('min-height', '1123px', 'important');
+            if (ed) ed.style.setProperty('min-height', `${A4_HEIGHT_PX}px`, 'important');
             if (window.veyraCurrentPaperMode === 'light') {
                 root.classList.add('sheet-light-mode');
                 if (document.body) document.body.classList.add('sheet-light-mode');
@@ -4357,9 +4644,7 @@ window.veyraSetNoteMetaContext = function (noteTitle, authorName) {
 window.veyraScrollToA4Sheet = function (sheetIndex) {
     try {
         const idx = Math.max(0, Number(sheetIndex) || 0);
-        const A4_HEIGHT_PX = 1123;
-        const PAGE_GAP_PX = 36;
-        const STRIDE = A4_HEIGHT_PX + PAGE_GAP_PX;
+        const STRIDE = A4_STRIDE_PX;
         const zoom = veyraA4CurrentZoom || 1;
         const targetY = Math.max(0, Math.round(idx * STRIDE * zoom));
         window.scrollTo({ top: targetY, behavior: 'smooth' });
@@ -4617,9 +4902,9 @@ window.veyraGetA4ExportHtml = function (customTitle) {
             print-color-adjust: exact !important;
         }
         #veyra-pdf-staging {
-            font-family: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif !important;
-            font-size: 10.5pt !important;
-            line-height: 1.7 !important;
+            font-family: Aptos, 'Aptos Display', Calibri, Carlito, 'Segoe UI', 'Liberation Sans', Arial, sans-serif !important;
+            font-size: 12pt !important;
+            line-height: 1.08 !important;
             color: #1F2937 !important;
             background: #FFFFFF !important;
             -webkit-font-smoothing: antialiased;
@@ -4629,7 +4914,7 @@ window.veyraGetA4ExportHtml = function (customTitle) {
             height: 297mm !important;
             min-height: 297mm !important;
             max-height: 297mm !important;
-            padding: 25mm 30mm 25mm 30mm !important;
+            padding: 25.4mm !important;
             background: #FFFFFF !important;
             color: #1F2937 !important;
             box-sizing: border-box !important;
@@ -4928,9 +5213,9 @@ window.veyraGetA4ExportHtml = function (customTitle) {
             padding: 0 !important;
             background: #FFFFFF !important;
             color: #1F2937;
-            font-family: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-            font-size: 10.5pt;
-            line-height: 1.7;
+            font-family: Aptos, 'Aptos Display', Calibri, Carlito, 'Segoe UI', 'Liberation Sans', Arial, sans-serif;
+            font-size: 12pt;
+            line-height: 1.08;
             -webkit-font-smoothing: antialiased;
         }
         .pdf-page-sheet {
@@ -4938,7 +5223,7 @@ window.veyraGetA4ExportHtml = function (customTitle) {
             height: 297mm !important;
             min-height: 297mm !important;
             max-height: 297mm !important;
-            padding: 25mm 30mm 25mm 30mm !important;
+            padding: 25.4mm !important;
             background: #FFFFFF !important;
             color: #1F2937 !important;
             box-sizing: border-box !important;
@@ -5180,8 +5465,7 @@ if (typeof window !== 'undefined') {
         }
         const root = document.documentElement;
         if (root && root.classList.contains('a4-page-mode')) {
-            const A4_HEIGHT_PX = 1123;
-            const STRIDE = A4_HEIGHT_PX + 36;
+            const STRIDE = A4_STRIDE_PX;
             const zoom = veyraA4CurrentZoom || 1;
             const scrollTop = (window.scrollY || document.documentElement.scrollTop || 0) / zoom;
             const viewportH = (window.innerHeight || 600) / zoom;

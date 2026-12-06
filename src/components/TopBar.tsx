@@ -12,6 +12,7 @@ import { MoreVertical, History, Share2 } from '@tamagui/lucide-icons';
 import { useStore } from '../store/useStore';
 import { useVeyraTheme } from '../theme/useVeyraTheme';
 import { VeyraSurface } from './ui/VeyraSurface';
+import { PomodoroHeaderPill } from './PomodoroHeaderPill';
 
 interface TopBarProps {
     title?: string;
@@ -115,8 +116,9 @@ export const TopBar = React.memo(function TopBar({
                 </Text>
             </TouchableOpacity>
 
-            {/* Derecha: Acciones (Historial, Compartir, Botón de 3 puntos) */}
+            {/* Derecha: Acciones (Modo Enfoque, Historial, Compartir, Botón de 3 puntos) */}
             <View style={styles.actionsRow}>
+                <PomodoroHeaderPill />
                 {onHistoryPress && (
                     <TouchableOpacity
                         activeOpacity={0.7}

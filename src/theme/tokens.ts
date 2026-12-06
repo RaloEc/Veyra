@@ -1,9 +1,8 @@
 /**
- * Veyra Design System — Tokens
- * Source of truth: VEYRA_DESIGN_SYSTEM.md
+ * Kuraly Design System — Tokens
  */
 
-export const VEYRA_TOKENS = {
+export const KURALY_TOKENS = {
     // ─── Radii ─────────────────────────────────────────────────────────────
     radii: {
         none: 0,
@@ -36,23 +35,32 @@ export const VEYRA_TOKENS = {
 
     // ─── Typography Sizes & Weights ────────────────────────────────────────
     typography: {
+        fontFamilyDisplay: 'Plus Jakarta Sans',
         fontFamily: 'Inter',
+        fontFamilyMono: 'JetBrains Mono',
         display: {
+            fontFamily: 'Plus Jakarta Sans',
             fontSize: 28,
             lineHeight: 34,
-            fontWeight: '800' as const,
+            fontWeight: '700' as const,
+            letterSpacing: -0.3,
         },
         h1: {
+            fontFamily: 'Plus Jakarta Sans',
             fontSize: 22,
             lineHeight: 28,
             fontWeight: '700' as const,
+            letterSpacing: -0.3,
         },
         h2: {
+            fontFamily: 'Plus Jakarta Sans',
             fontSize: 18,
             lineHeight: 24,
-            fontWeight: '700' as const,
+            fontWeight: '600' as const,
+            letterSpacing: -0.2,
         },
         h3: {
+            fontFamily: 'Plus Jakarta Sans',
             fontSize: 16,
             lineHeight: 22,
             fontWeight: '600' as const,
@@ -86,97 +94,96 @@ export const VEYRA_TOKENS = {
         },
     },
 
-    // ─── Theme Palettes ───────────────────────────────────────────────────
+    // ─── Theme Palettes (Unified Web + Android) ───────────────────────────
     colors: {
         dark: {
-            // Background & Surfaces (Darker grey #121212 for canvas contrast)
-            bg: '#121212',
-            navBar: '#1B1B1B',
-            surface: '#242424',
-            surfaceElevated: '#2C2C2C',
-            surfaceCard: '#242424',
-            surfaceHover: '#323232',
+            bg: '#0E0F11',
+            navBar: '#16181C',
+            surface: '#16181C',
+            surfaceElevated: '#1E2026',
+            surfaceCard: '#16181C',
+            surfaceHover: 'rgba(255, 255, 255, 0.04)',
 
-            // Borders (Subtle 1px boundaries)
-            borderSubtle: 'rgba(255, 255, 255, 0.08)',
-            borderMedium: 'rgba(255, 255, 255, 0.12)',
-            borderStrong: 'rgba(255, 255, 255, 0.20)',
+            borderSubtle: 'rgba(255, 255, 255, 0.06)',
+            borderMedium: 'rgba(255, 255, 255, 0.10)',
+            borderStrong: 'rgba(255, 255, 255, 0.18)',
 
-            // Typography
-            textPrimary: '#F4F4F5',
-            textSecondary: '#A1A1AA',
-            textMuted: '#71717A',
-            textInverse: '#121212',
+            textPrimary: '#F3F4F6',
+            textSecondary: '#9CA3AF',
+            textMuted: '#6B7280',
+            textInverse: '#0E0F11',
 
-            // Glass Surfaces (Contextual / Overlays)
-            glassBg: 'rgba(36, 36, 36, 0.80)',
-            glassBorder: 'rgba(255, 255, 255, 0.09)',
+            glassBg: 'rgba(22, 24, 28, 0.82)',
+            glassBorder: 'rgba(255, 255, 255, 0.08)',
             glassBackdrop: 'rgba(0, 0, 0, 0.65)',
         },
         amoled: {
-            // Background & Surfaces (Pure black #000000 for OLED power saving & contrast)
             bg: '#000000',
             navBar: '#000000',
-            surface: '#121212',
-            surfaceElevated: '#181818',
-            surfaceCard: '#121212',
-            surfaceHover: '#1A1A1A',
+            surface: '#0C0D10',
+            surfaceElevated: '#14161A',
+            surfaceCard: '#0C0D10',
+            surfaceHover: 'rgba(255, 255, 255, 0.04)',
 
-            // Borders (Subtle 1px boundaries on pure black)
-            borderSubtle: 'rgba(255, 255, 255, 0.12)',
-            borderMedium: 'rgba(255, 255, 255, 0.18)',
-            borderStrong: 'rgba(255, 255, 255, 0.26)',
+            borderSubtle: 'rgba(255, 255, 255, 0.10)',
+            borderMedium: 'rgba(255, 255, 255, 0.16)',
+            borderStrong: 'rgba(255, 255, 255, 0.24)',
 
-            // Typography
-            textPrimary: '#F4F4F5',
-            textSecondary: '#A1A1AA',
-            textMuted: '#71717A',
+            textPrimary: '#F3F4F6',
+            textSecondary: '#9CA3AF',
+            textMuted: '#6B7280',
             textInverse: '#000000',
 
-            // Glass Surfaces (Contextual / Overlays on pure black)
-            glassBg: 'rgba(255, 255, 255, 0.06)',
+            glassBg: 'rgba(12, 13, 16, 0.85)',
             glassBorder: 'rgba(255, 255, 255, 0.12)',
             glassBackdrop: 'rgba(0, 0, 0, 0.75)',
         },
         light: {
-            // Background & Surfaces (Solid Core based on #FFFFFF)
-            bg: '#FFFFFF',
+            bg: '#FAFAFA',
             navBar: '#FFFFFF',
-            surface: '#F4F4F5',
-            surfaceElevated: '#EAEAEC',
-            surfaceCard: '#F4F4F5',
-            surfaceHover: '#E4E4E7',
+            surface: '#FFFFFF',
+            surfaceElevated: '#F3F4F6',
+            surfaceCard: '#FFFFFF',
+            surfaceHover: 'rgba(0, 0, 0, 0.04)',
 
-            // Borders (Subtle 1px boundaries)
             borderSubtle: 'rgba(0, 0, 0, 0.06)',
             borderMedium: 'rgba(0, 0, 0, 0.10)',
             borderStrong: 'rgba(0, 0, 0, 0.18)',
 
-            // Typography
-            textPrimary: '#0F172A',
-            textSecondary: '#475569',
-            textMuted: '#94A3B8',
+            textPrimary: '#111827',
+            textSecondary: '#4B5563',
+            textMuted: '#9CA3AF',
             textInverse: '#FFFFFF',
 
-            // Glass Surfaces (Contextual / Overlays)
             glassBg: 'rgba(255, 255, 255, 0.85)',
             glassBorder: 'rgba(0, 0, 0, 0.06)',
-            glassBackdrop: 'rgba(15, 23, 42, 0.40)',
+            glassBackdrop: 'rgba(17, 24, 39, 0.40)',
         },
 
         // Semantic states
         semantics: {
             normal: {
-                badgeBgDark: 'rgba(161, 161, 170, 0.12)',
-                badgeTextDark: '#D4D4D8',
-                badgeBgLight: 'rgba(71, 85, 105, 0.10)',
-                badgeTextLight: '#334155',
-                dot: '#71717A',
+                primary: '#0D9488',
+                primaryDark: '#2DD4BF',
+                badgeBgDark: 'rgba(45, 212, 191, 0.12)',
+                badgeTextDark: '#2DD4BF',
+                badgeBgLight: 'rgba(13, 148, 136, 0.08)',
+                badgeTextLight: '#0D9488',
+                dot: '#0D9488',
+            },
+            strict: {
+                primary: '#F59E0B',
+                primaryDark: '#FBBF24',
+                badgeBgDark: 'rgba(251, 191, 36, 0.14)',
+                badgeTextDark: '#FBBF24',
+                badgeBgLight: 'rgba(245, 158, 11, 0.12)',
+                badgeTextLight: '#B45309',
+                dot: '#F59E0B',
             },
             critical: {
                 primary: '#E11D48',
                 primaryDark: '#FB7185',
-                badgeBgDark: 'rgba(225, 29, 72, 0.15)',
+                badgeBgDark: 'rgba(251, 113, 133, 0.15)',
                 badgeTextDark: '#FB7185',
                 badgeBgLight: 'rgba(225, 29, 72, 0.12)',
                 badgeTextLight: '#BE123C',
@@ -184,34 +191,40 @@ export const VEYRA_TOKENS = {
             },
             success: {
                 primary: '#10B981',
-                badgeBgDark: 'rgba(16, 185, 129, 0.14)',
+                primaryDark: '#34D399',
+                badgeBgDark: 'rgba(52, 211, 153, 0.14)',
                 badgeTextDark: '#34D399',
                 badgeBgLight: 'rgba(16, 185, 129, 0.12)',
                 badgeTextLight: '#047857',
             },
             warning: {
                 primary: '#F59E0B',
-                badgeBgDark: 'rgba(245, 158, 11, 0.14)',
+                primaryDark: '#FBBF24',
+                badgeBgDark: 'rgba(251, 191, 36, 0.14)',
                 badgeTextDark: '#FBBF24',
                 badgeBgLight: 'rgba(245, 158, 11, 0.12)',
                 badgeTextLight: '#B45309',
             },
             info: {
-                primary: '#3B82F6',
-                badgeBgDark: 'rgba(59, 130, 246, 0.14)',
-                badgeTextDark: '#60A5FA',
-                badgeBgLight: 'rgba(59, 130, 246, 0.12)',
-                badgeTextLight: '#1D4ED8',
+                primary: '#0D9488',
+                badgeBgDark: 'rgba(45, 212, 191, 0.12)',
+                badgeTextDark: '#2DD4BF',
+                badgeBgLight: 'rgba(13, 148, 136, 0.08)',
+                badgeTextLight: '#0D9488',
             },
         },
     },
 } as const;
 
-export type VeyraRadii = keyof typeof VEYRA_TOKENS.radii;
-export type VeyraSpacing = keyof typeof VEYRA_TOKENS.spacing;
-export type ControlLevelType = 'normal' | 'critical';
+export const VEYRA_TOKENS = KURALY_TOKENS;
 
-export interface VeyraPalette {
+export type KuralyRadii = keyof typeof KURALY_TOKENS.radii;
+export type KuralySpacing = keyof typeof KURALY_TOKENS.spacing;
+export type VeyraRadii = KuralyRadii;
+export type VeyraSpacing = KuralySpacing;
+export type ControlLevelType = 'normal' | 'strict' | 'critical';
+
+export interface KuralyPalette {
     bg: string;
     navBar: string;
     surface: string;
@@ -232,3 +245,5 @@ export interface VeyraPalette {
     glassBorder: string;
     glassBackdrop: string;
 }
+
+export type VeyraPalette = KuralyPalette;

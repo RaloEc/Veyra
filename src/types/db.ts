@@ -49,6 +49,9 @@ export interface Reminder {
     subtasks?: string; // JSON array of Subtask
     is_shared?: number; // 0 | 1
     shared_owner_id?: string;
+    shared_role?: 'viewer' | 'editor' | null;
+    shared_owner_name?: string | null;
+    has_collaborators?: number;
     event_id?: string | null; // si está vinculado a un evento
     offset_minutes?: number | null; // offset respecto al inicio del evento (negativo = antes)
 }
@@ -192,7 +195,9 @@ export interface ShareInvitation {
     is_public_members?: boolean;
     status: 'pending' | 'accepted' | 'revoked' | 'expired';
     created_at: string;
-    expires_at: string;
+    expires_at: string | null;
+    max_uses?: number | null;
+    uses_count?: number | null;
 }
 
 export interface Collaboration {
@@ -224,7 +229,7 @@ export interface CollaborationActivity {
     target_id: string;
     actor_id: string;
     actor_name?: string;
-    action: 'completed' | 'uncompleted' | 'edited' | 'added' | 'deleted';
+    action: 'completed' | 'uncompleted' | 'snoozed' | 'edited' | 'added' | 'deleted';
     item_title?: string;
     details?: string;
     created_at: string;

@@ -38,7 +38,8 @@ export interface SearchResultItem {
     score: number;
 }
 
-const RECENT_SEARCHES_STORAGE_KEY = '@veyra_recent_searches_v1';
+const RECENT_SEARCHES_STORAGE_KEY = '@kuraly_recent_searches_v1';
+const LEGACY_RECENT_SEARCHES_STORAGE_KEY = '@veyra_recent_searches_v1';
 const MAX_RECENT_SEARCHES = 10;
 
 /**
@@ -838,7 +839,13 @@ export const SearchService = {
 
     async getRecentSearches(): Promise<string[]> {
         try {
-            const raw = await AsyncStorage.getItem(RECENT_SEARCHES_STORAGE_KEY);
+            let raw = await AsyncStorage.getItem(RECENT_SEARCHES_STORAGE_KEY);
+            if (!raw) {
+                raw = await AsyncStorage.getItem(LEGACY_RECENT_SEARCHES_STORAGE_KEY);
+                if (raw) {
+                    await AsyncStorage.setItem(RECENT_SEARCHES_STORAGE_KEY, raw).catch(() => {});
+                }
+            }
             if (!raw) return [];
             const list = JSON.parse(raw);
             return Array.isArray(list) ? list : [];
@@ -876,6 +883,7 @@ export const SearchService = {
     async clearRecentSearches(): Promise<void> {
         try {
             await AsyncStorage.removeItem(RECENT_SEARCHES_STORAGE_KEY);
+            await AsyncStorage.removeItem(LEGACY_RECENT_SEARCHES_STORAGE_KEY);
         } catch {}
     },
 };

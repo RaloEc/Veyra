@@ -129,7 +129,7 @@ export async function signInWithGoogleNative(): Promise<{
       finalSession.user?.user_metadata?.settings?.accentTheme ||
       finalSession.user?.user_metadata?.accentTheme;
     if (metaAccent) {
-      store.setAccentTheme(metaAccent);
+      store.setAccentTheme(metaAccent, true);
     }
 
     try {

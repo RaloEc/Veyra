@@ -560,7 +560,7 @@ export async function exportNoteToPdf(
             await Sharing.shareAsync(fileToShare, {
                 UTI: '.pdf',
                 mimeType: 'application/pdf',
-                dialogTitle: title?.trim() || 'Nota Veyra',
+                dialogTitle: title?.trim() || 'Nota Kuraly',
             });
         } catch (shareErr) {
             console.warn('[exportNoteToPdf] Sharing.shareAsync rechazado, intentando fallback con IntentLauncher:', shareErr);

@@ -3,9 +3,10 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { supabase } from '../lib/supabase';
 
 export const VEYRA_ATTACHMENT_SCHEME = 'veyra-attachment://';
+export const KURALY_ATTACHMENT_SCHEME = 'kuraly-attachment://';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const VEYRA_URI_GLOBAL_RE = /veyra-attachment:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
+const VEYRA_URI_GLOBAL_RE = /(?:veyra|kuraly)-attachment:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
 
 // Renovar URL firmada 45s antes de vencer (TTL del backend = 300s)
 const SAFETY_MARGIN_MS = 45_000;
@@ -23,12 +24,18 @@ export function buildAttachmentUri(attachmentId: string): string {
 }
 
 export function isVeyraAttachmentUri(src: string | null | undefined): boolean {
-  return typeof src === 'string' && src.startsWith(VEYRA_ATTACHMENT_SCHEME);
+  return (
+    typeof src === 'string' &&
+    (src.startsWith(VEYRA_ATTACHMENT_SCHEME) || src.startsWith(KURALY_ATTACHMENT_SCHEME))
+  );
 }
 
 export function parseAttachmentUri(src: string | null | undefined): string | null {
   if (!isVeyraAttachmentUri(src) || !src) return null;
-  const candidate = src.slice(VEYRA_ATTACHMENT_SCHEME.length).trim();
+  const prefix = src.startsWith(KURALY_ATTACHMENT_SCHEME)
+    ? KURALY_ATTACHMENT_SCHEME
+    : VEYRA_ATTACHMENT_SCHEME;
+  const candidate = src.slice(prefix.length).trim();
   return UUID_RE.test(candidate) ? candidate : null;
 }
 
@@ -324,7 +331,7 @@ export async function resolveAttachmentUri(
  * presentes en un bloque HTML (útil para exportación PDF o vista de solo lectura).
  */
 export async function resolveAttachmentUrisInHtml(html: string): Promise<string> {
-  if (!html || !html.includes(VEYRA_ATTACHMENT_SCHEME)) return html;
+  if (!html || (!html.includes(VEYRA_ATTACHMENT_SCHEME) && !html.includes(KURALY_ATTACHMENT_SCHEME))) return html;
 
   const ids = new Set<string>();
   for (const match of html.matchAll(VEYRA_URI_GLOBAL_RE)) {

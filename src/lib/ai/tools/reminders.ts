@@ -8,7 +8,7 @@ import { ToolDefinition } from '../providers/provider';
 export const reminderToolDefinitions: ToolDefinition[] = [
   {
     name: 'create_reminder',
-    description: 'Crea un recordatorio en Veyra con fecha, hora y nivel de prioridad.',
+    description: 'Crea un recordatorio en Kuraly con fecha, hora y nivel de prioridad.',
     parameters: {
       type: 'object',
       properties: {
@@ -18,7 +18,7 @@ export const reminderToolDefinitions: ToolDefinition[] = [
         controlLevel: {
           type: 'string',
           enum: ['normal', 'critical'],
-          description: 'Nivel de control y alarma de Veyra',
+          description: 'Nivel de control y alarma de Kuraly',
         },
         recurrence: {
           type: 'string',
@@ -58,7 +58,7 @@ export async function executeReminderTool(
         ? JSON.stringify({ type: parsed.recurrence })
         : undefined;
 
-      // 2. Ejecutar mediante el store / ReminderService existente de Veyra
+      // 2. Ejecutar mediante el store / ReminderService existente de Kuraly
       await store.addReminder(
         parsed.title,
         dueDateMs,

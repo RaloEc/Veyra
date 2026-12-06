@@ -559,7 +559,7 @@ export default function PocYjsScreen() {
 
     return (
         <SafeAreaView style={styles.container}>
-            <StatusBar barStyle="light-content" backgroundColor="#0D0D0E" />
+            <StatusBar barStyle="light-content" backgroundColor="#0E0F11" />
             <Stack.Screen options={{ headerShown: false }} />
 
             {/* Cabecera */}

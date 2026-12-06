@@ -13,7 +13,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Mail, Lock, ChevronLeft, Eye, EyeOff, Shield, AlertCircle } from '@tamagui/lucide-icons';
+import { Mail, Lock, ChevronLeft, Eye, EyeOff, AlertCircle } from '@tamagui/lucide-icons';
 
 import { supabase } from '../src/lib/supabase';
 import { signInWithGoogleNative } from '../src/services/googleAuthService';
@@ -22,6 +22,7 @@ import { VeyraIconButton } from '../src/components/ui/VeyraIconButton';
 import { VeyraButton } from '../src/components/ui/VeyraButton';
 import { VeyraSurface } from '../src/components/ui/VeyraSurface';
 import { GoogleBrandIcon } from '../src/components/ui/GoogleBrandIcon';
+import { KuralyLogo } from '../src/components/ui/KuralyLogo';
 
 import { useStore } from '../src/store/useStore';
 
@@ -72,7 +73,7 @@ export default function LoginScreen() {
                 // Recuperar color de acento personalizado del usuario desde la nube
                 const metaAccent = data.session.user?.user_metadata?.settings?.accentTheme || data.session.user?.user_metadata?.accentTheme;
                 if (metaAccent) {
-                    store.setAccentTheme(metaAccent);
+                    store.setAccentTheme(metaAccent, true);
                 }
 
                 // Feedback al usuario mientras se recuperan sus datos de la nube
@@ -129,15 +130,10 @@ export default function LoginScreen() {
                     showsVerticalScrollIndicator={false}
                 >
                     <View style={styles.formContainer}>
-                        {/* Title group con branding de Veyra */}
+                        {/* Title group con logo centrado */}
                         <View style={styles.titleGroup}>
-                            <View style={styles.brandRow}>
-                                <View style={[styles.brandBadge, { backgroundColor: `${accent.primary}18`, borderColor: `${accent.primary}35` }]}>
-                                    <Shield size={12} color={accent.primary} />
-                                    <Text style={[styles.brandBadgeText, { color: accent.primary }]}>
-                                        VEYRA
-                                    </Text>
-                                </View>
+                            <View style={styles.logoHeroWrap}>
+                                <KuralyLogo size={72} />
                             </View>
 
                             <Text style={[styles.heading, { color: colors.textPrimary, fontSize: typography.h1.fontSize }]}>
@@ -346,32 +342,23 @@ const styles = StyleSheet.create({
     },
     titleGroup: {
         gap: 8,
-    },
-    brandRow: {
-        flexDirection: 'row',
         alignItems: 'center',
-        marginBottom: 4,
     },
-    brandBadge: {
-        flexDirection: 'row',
+    logoHeroWrap: {
         alignItems: 'center',
-        gap: 6,
-        paddingHorizontal: 10,
-        paddingVertical: 5,
-        borderRadius: 20,
-        borderWidth: 1,
-    },
-    brandBadgeText: {
-        fontSize: 11,
-        fontWeight: '800',
-        letterSpacing: 1.2,
+        justifyContent: 'center',
+        marginTop: 4,
+        marginBottom: 10,
     },
     heading: {
-        fontWeight: '900',
-        letterSpacing: -0.5,
+        fontFamily: 'Plus Jakarta Sans',
+        fontWeight: '700',
+        letterSpacing: -0.4,
+        textAlign: 'center',
     },
     subheading: {
         lineHeight: 22,
+        textAlign: 'center',
     },
     fieldsStack: {
         gap: 18,

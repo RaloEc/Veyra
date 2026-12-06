@@ -48,21 +48,37 @@ serve(async (req: Request) => {
     const isCompleted = status === 'completed';
     const isDeleted = record.deleted === 1;
 
-    // Solo nos interesa descartar si se completó, pospuso o eliminó
-    const isSnoozed = record.snooze_until_ms && oldRecord && record.snooze_until_ms !== oldRecord.snooze_until_ms;
+    // Solo nos interesa descartar si se completó, pospuso, reprogramó (recurrente) o eliminó
+    const isSnoozed = Boolean(
+      record.snooze_until_ms && oldRecord && record.snooze_until_ms !== oldRecord.snooze_until_ms
+    );
+    const isRescheduled = Boolean(
+      oldRecord && Number(record.due_date_ms) > Number(oldRecord.due_date_ms)
+    );
 
-    if (!isCompleted && !isDeleted && !isSnoozed) {
+    if (!isCompleted && !isDeleted && !isSnoozed && !isRescheduled) {
       return new Response(JSON.stringify({ message: 'No dismiss needed' }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    // 1. Silent dismiss push a suscripciones Web Push del usuario
+    // Incluir al dueño y a todos los colaboradores del recordatorio
+    const { data: collabs } = await supabase
+      .from('collaborations')
+      .select('member_id')
+      .eq('target_type', 'reminder')
+      .eq('target_id', reminderId);
+
+    const targetUserIds = Array.from(
+      new Set([userId, ...((collabs || []).map((c: { member_id?: string }) => c.member_id).filter(Boolean) as string[])])
+    );
+
+    // 1. Silent dismiss push a suscripciones Web Push de dueño y colaboradores
     const { data: webSubs } = await supabase
       .from('web_push_subscriptions')
       .select('id, endpoint, p256dh, auth')
-      .eq('user_id', userId);
+      .in('user_id', targetUserIds);
 
     let webDismissed = 0;
     if (webSubs && webSubs.length > 0) {
@@ -94,7 +110,7 @@ serve(async (req: Request) => {
     const { data: pushTokens } = await supabase
       .from('push_tokens')
       .select('token')
-      .eq('user_id', userId);
+      .in('user_id', targetUserIds);
 
     let mobileDismissed = 0;
     const validTokens = (pushTokens || []).map((t) => t.token).filter(Boolean);

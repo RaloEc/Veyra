@@ -356,6 +356,8 @@ export const initDatabase = async (force = false): Promise<void> => {
         subtasks TEXT,
         is_shared INTEGER DEFAULT 0,
         shared_owner_id TEXT,
+        shared_role TEXT,
+        shared_owner_name TEXT,
         event_id TEXT,
         offset_minutes INTEGER
       );
@@ -525,6 +527,8 @@ export const initDatabase = async (force = false): Promise<void> => {
         'ALTER TABLE reminders ADD COLUMN subtasks TEXT;',
         'ALTER TABLE reminders ADD COLUMN is_shared INTEGER DEFAULT 0;',
         'ALTER TABLE reminders ADD COLUMN shared_owner_id TEXT;',
+        'ALTER TABLE reminders ADD COLUMN shared_role TEXT;',
+        'ALTER TABLE reminders ADD COLUMN shared_owner_name TEXT;',
         'ALTER TABLE reminders ADD COLUMN event_id TEXT;',
         'ALTER TABLE reminders ADD COLUMN offset_minutes INTEGER;',
         'ALTER TABLE folders ADD COLUMN is_pinned INTEGER DEFAULT 0;',

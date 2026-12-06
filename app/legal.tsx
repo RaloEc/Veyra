@@ -134,10 +134,10 @@ export default function LegalScreen() {
                                 1. Responsable del Tratamiento
                             </Text>
                             <Text style={[styles.paragraph, { color: colors.textSecondary, fontSize: typography.body.fontSize }]}>
-                                Veyra ("nosotros", "la Aplicación") es una plataforma de productividad, gestión de tareas, notas y calendario. Nos comprometemos a proteger la privacidad y los datos de nuestros usuarios de acuerdo con los más altos estándares internacionales (incluyendo el RGPD europeo y regulaciones de las tiendas de aplicaciones).
+                                Kuraly ("nosotros", "la Aplicación") es una plataforma de productividad, gestión de tareas, notas y calendario. Nos comprometemos a proteger la privacidad y los datos de nuestros usuarios de acuerdo con los más altos estándares internacionales (incluyendo el RGPD europeo y regulaciones de las tiendas de aplicaciones).
                             </Text>
                             <Text style={[styles.paragraph, { color: colors.textSecondary, fontSize: typography.body.fontSize }]}>
-                                Correo de contacto y privacidad: <Text style={{ color: accent.primary, fontWeight: '700' }}>soporte@veyra.app</Text>
+                                Correo de contacto y privacidad: <Text style={{ color: accent.primary, fontWeight: '700' }}>soporte@kuraly.app</Text>
                             </Text>
 
                             <VeyraDivider style={{ marginVertical: 12 }} />
@@ -181,7 +181,7 @@ export default function LegalScreen() {
                                 </Text>
                             </View>
                             <Text style={[styles.paragraph, { color: colors.textSecondary, fontSize: typography.body.fontSize, marginTop: 8 }]}>
-                                También puedes solicitar la eliminación manual enviando un correo a soporte@veyra.app.
+                                También puedes solicitar la eliminación manual enviando un correo a soporte@kuraly.app.
                             </Text>
                         </VeyraSurface>
                     </View>
@@ -193,7 +193,7 @@ export default function LegalScreen() {
                                 1. Aceptación de los Términos
                             </Text>
                             <Text style={[styles.paragraph, { color: colors.textSecondary, fontSize: typography.body.fontSize }]}>
-                                Al descargar, instalar o utilizar Veyra, aceptas quedar vinculado por estos Términos y Condiciones y por el Acuerdo de Licencia de Usuario Final (EULA). Si no estás de acuerdo con alguna parte, debes desinstalar la aplicación.
+                                Al descargar, instalar o utilizar Kuraly, aceptas quedar vinculado por estos Términos y Condiciones y por el Acuerdo de Licencia de Usuario Final (EULA). Si no estás de acuerdo con alguna parte, debes desinstalar la aplicación.
                             </Text>
 
                             <VeyraDivider style={{ marginVertical: 12 }} />
@@ -202,13 +202,13 @@ export default function LegalScreen() {
                                 2. Uso Permitido y Edad Mínima
                             </Text>
                             <Text style={[styles.paragraph, { color: colors.textSecondary, fontSize: typography.body.fontSize }]}>
-                                Veyra está diseñada para fines de productividad y organización personal. La aplicación está dirigida a personas mayores de 13 años (o la edad mínima legal en tu jurisdicción).
+                                Kuraly está diseñada para fines de productividad y organización personal. La aplicación está dirigida a personas mayores de 13 años (o la edad mínima legal en tu jurisdicción).
                             </Text>
 
                             <VeyraDivider style={{ marginVertical: 12 }} />
 
                             <Text style={[styles.sectionHeading, { color: colors.textPrimary, fontSize: typography.h3.fontSize }]}>
-                                3. Suscripciones y Pagos (Veyra PRO)
+                                3. Suscripciones y Pagos (Kuraly Pro)
                             </Text>
                             <Text style={[styles.paragraph, { color: colors.textSecondary, fontSize: typography.body.fontSize }]}>
                                 Las compras de funciones digitales y suscripciones se gestionan de forma segura a través de las pasarelas oficiales de Google Play Store y Apple App Store (In-App Purchases / RevenueCat). La renovación, facturación y cancelación de las suscripciones están sujetas a las políticas de tu cuenta en la tienda correspondiente.
@@ -220,7 +220,7 @@ export default function LegalScreen() {
                                 4. Propiedad Intelectual
                             </Text>
                             <Text style={[styles.paragraph, { color: colors.textSecondary, fontSize: typography.body.fontSize }]}>
-                                El código fuente, logotipos, marcas, diseño de interfaz y elementos audiovisuales de Veyra son propiedad exclusiva de sus desarrolladores. Los iconos y fuentes integrados se utilizan bajo sus respectivas licencias de código abierto (MIT / SIL Open Font License).
+                                El código fuente, logotipos, marcas, diseño de interfaz y elementos audiovisuales de Kuraly son propiedad exclusiva de sus desarrolladores. Los iconos y fuentes integrados se utilizan bajo sus respectivas licencias de código abierto (MIT / SIL Open Font License).
                             </Text>
 
                             <VeyraDivider style={{ marginVertical: 12 }} />
@@ -229,7 +229,7 @@ export default function LegalScreen() {
                                 5. Exclusión de Responsabilidad
                             </Text>
                             <Text style={[styles.paragraph, { color: colors.textSecondary, fontSize: typography.body.fontSize }]}>
-                                Veyra realiza sus mejores esfuerzos para garantizar la entrega puntual de alarmas y notificaciones mediante servicios nativos. Sin embargo, no nos hacemos responsables por recordatorios omitidos derivados de configuraciones de ahorro extremo de batería, cierres forzados por el sistema operativo o problemas de hardware del dispositivo.
+                                Kuraly realiza sus mejores esfuerzos para garantizar la entrega puntual de alarmas y notificaciones mediante servicios nativos. Sin embargo, no nos hacemos responsables por recordatorios omitidos derivados de configuraciones de ahorro extremo de batería, cierres forzados por el sistema operativo o problemas de hardware del dispositivo.
                             </Text>
                         </VeyraSurface>
                     </View>
@@ -243,7 +243,7 @@ export default function LegalScreen() {
                             ¿Tienes dudas legales o sobre tus datos?
                         </Text>
                         <Text style={[styles.contactEmail, { color: colors.textSecondary, fontSize: typography.caption.fontSize }]}>
-                            Escríbenos a soporte@veyra.app
+                            Escríbenos a soporte@kuraly.app
                         </Text>
                     </View>
                 </VeyraSurface>

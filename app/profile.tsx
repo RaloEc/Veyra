@@ -227,7 +227,7 @@ export default function ProfileScreen() {
                     style: 'destructive',
                     onPress: async () => {
                         await signOut();
-                        showToast('info', t('profile.logged_out_title', 'Sesión cerrada'), t('profile.logged_out_msg', 'Has salido de tu cuenta de Veyra'));
+                        showToast('info', t('profile.logged_out_title', 'Sesión cerrada'), t('profile.logged_out_msg', 'Has salido de tu cuenta de Kuraly'));
                     },
                 },
             ]
@@ -324,7 +324,7 @@ export default function ProfileScreen() {
                                 }
                             ]}
                         >
-                            {isPremium ? t('profile.plan_pro', 'Veyra Pro Activo') : t('profile.plan_free', 'Plan Básico')}
+                            {isPremium ? t('profile.plan_pro', 'Kuraly Pro Activo') : t('profile.plan_free', 'Plan Básico')}
                         </Text>
                         {!isPremium && (
                             <View style={[styles.upgradeChip, { backgroundColor: accent.primary }]}>
@@ -345,7 +345,7 @@ export default function ProfileScreen() {
                                 <View style={styles.onlineDot} />
                                 <View style={{ gap: 2 }}>
                                     <Text style={[styles.cloudStatusTitle, { color: colors.textPrimary, fontSize: typography.bodyMedium.fontSize }]}>
-                                        {t('profile.connected_cloud', 'Veyra Cloud Conectado')}
+                                        {t('profile.connected_cloud', 'Kuraly Cloud Conectado')}
                                     </Text>
                                     <Text style={[styles.cloudStatusSub, { color: colors.textMuted, fontSize: typography.caption.fontSize }]}>
                                         {isSyncing
@@ -521,47 +521,51 @@ export default function ProfileScreen() {
                 </VeyraSurface>
 
                 {/* ─── Zona de Riesgo / Eliminación de Cuenta ─────────── */}
-                <VeyraSectionHeader title={t('profile.danger_zone', 'Zona de Riesgo')} />
+                {isLogged && (
+                    <>
+                        <VeyraSectionHeader title={t('profile.danger_zone', 'Zona de Riesgo')} />
 
-                <VeyraSurface
-                    level={1}
-                    radius="lg"
-                    style={[
-                        styles.dangerCard,
-                        {
-                            borderColor: isDark ? 'rgba(239, 68, 68, 0.35)' : 'rgba(239, 68, 68, 0.25)',
-                            backgroundColor: isDark ? 'rgba(239, 68, 68, 0.06)' : 'rgba(239, 68, 68, 0.03)',
-                        },
-                    ]}
-                >
-                    <View style={styles.dangerHeaderRow}>
-                        <View style={styles.dangerIconCircle}>
-                            <Trash2 size={18} color="#EF4444" />
-                        </View>
-                        <View style={{ flex: 1, gap: 2 }}>
-                            <Text style={[styles.dangerTitle, { color: isDark ? '#F87171' : '#DC2626', fontSize: typography.bodyMedium.fontSize }]}>
-                                {t('profile.delete_account_title', 'Eliminar cuenta y todos los datos')}
-                            </Text>
-                            <Text style={[styles.dangerDesc, { color: colors.textSecondary, fontSize: typography.caption.fontSize }]}>
-                                {t('profile.delete_account_desc', 'Borra de forma irreversible tu cuenta en la nube, notas, eventos, recordatorios y alarmas. Esta acción no se puede deshacer.')}
-                            </Text>
-                        </View>
-                    </View>
+                        <VeyraSurface
+                            level={1}
+                            radius="lg"
+                            style={[
+                                styles.dangerCard,
+                                {
+                                    borderColor: isDark ? 'rgba(239, 68, 68, 0.35)' : 'rgba(239, 68, 68, 0.25)',
+                                    backgroundColor: isDark ? 'rgba(239, 68, 68, 0.06)' : 'rgba(239, 68, 68, 0.03)',
+                                },
+                            ]}
+                        >
+                            <View style={styles.dangerHeaderRow}>
+                                <View style={styles.dangerIconCircle}>
+                                    <Trash2 size={18} color="#EF4444" />
+                                </View>
+                                <View style={{ flex: 1, gap: 2 }}>
+                                    <Text style={[styles.dangerTitle, { color: isDark ? '#F87171' : '#DC2626', fontSize: typography.bodyMedium.fontSize }]}>
+                                        {t('profile.delete_account_title', 'Eliminar cuenta y todos los datos')}
+                                    </Text>
+                                    <Text style={[styles.dangerDesc, { color: colors.textSecondary, fontSize: typography.caption.fontSize }]}>
+                                        {t('profile.delete_account_desc', 'Borra de forma irreversible tu cuenta en la nube, notas, eventos, recordatorios y alarmas. Esta acción no se puede deshacer.')}
+                                    </Text>
+                                </View>
+                            </View>
 
-                    <TouchableOpacity
-                        activeOpacity={0.8}
-                        onPress={() => {
-                            setDeleteConfirmText('');
-                            setShowDeleteModal(true);
-                        }}
-                        style={[styles.deleteAccountButton, { borderColor: isDark ? '#EF444455' : '#EF444433', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : 'rgba(239, 68, 68, 0.08)' }]}
-                    >
-                        <Trash2 size={16} color="#EF4444" />
-                        <Text style={[styles.deleteAccountButtonText, { fontSize: typography.bodyMedium.fontSize }]}>
-                            {t('profile.delete_account_btn', 'Eliminar mi cuenta definitivamente')}
-                        </Text>
-                    </TouchableOpacity>
-                </VeyraSurface>
+                            <TouchableOpacity
+                                activeOpacity={0.8}
+                                onPress={() => {
+                                    setDeleteConfirmText('');
+                                    setShowDeleteModal(true);
+                                }}
+                                style={[styles.deleteAccountButton, { borderColor: isDark ? '#EF444455' : '#EF444433', backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : 'rgba(239, 68, 68, 0.08)' }]}
+                            >
+                                <Trash2 size={16} color="#EF4444" />
+                                <Text style={[styles.deleteAccountButtonText, { fontSize: typography.bodyMedium.fontSize }]}>
+                                    {t('profile.delete_account_btn', 'Eliminar mi cuenta definitivamente')}
+                                </Text>
+                            </TouchableOpacity>
+                        </VeyraSurface>
+                    </>
+                )}
             </ScrollView>
 
             {/* ─── Sticky Footer (Guardar Cambios) ───────────────────── */}
@@ -674,7 +678,7 @@ export default function ProfileScreen() {
 
             {/* ─── Modal de Confirmación de Eliminación de Cuenta ─────── */}
             <Modal
-                visible={showDeleteModal}
+                visible={isLogged && showDeleteModal}
                 transparent
                 animationType="fade"
                 onRequestClose={() => {

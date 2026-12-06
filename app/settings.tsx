@@ -52,6 +52,7 @@ import { getSoundName } from '../src/constants/sounds';
 import { ACCENT_OPTIONS } from '../src/theme/accentColors';
 import { useVeyraTheme } from '../src/theme/useVeyraTheme';
 import { VeyraIconButton } from '../src/components/ui/VeyraIconButton';
+import { KuralyLogo } from '../src/components/ui/KuralyLogo';
 import { AlarmPermissionsModal } from '../src/components/settings/AlarmPermissionsModal';
 import { GoogleDriveIntegrationsCard } from '../src/components/settings/GoogleDriveIntegrationsCard';
 import { WidgetService } from '../src/services/widgetService';
@@ -201,8 +202,8 @@ export default function SettingsScreen() {
             Alert.alert(
                 widget.title,
                 language === 'es'
-                    ? 'Puedes añadirlo manteniendo pulsada la pantalla de inicio y buscando Veyra.'
-                    : 'You can add it by long-pressing your home screen and searching for Veyra.'
+                    ? 'Puedes añadirlo manteniendo pulsada la pantalla de inicio y buscando Kuraly.'
+                    : 'You can add it by long-pressing your home screen and searching for Kuraly.'
             );
         }
     };
@@ -254,12 +255,12 @@ export default function SettingsScreen() {
                     : 'Cloud sync and backup for reminders and notes';
             case 'integrations':
                 return language === 'es'
-                    ? 'Conecta Google Drive para adjuntar archivos sin usar tu cuota de Veyra'
-                    : 'Connect Google Drive to attach files without consuming Veyra quota';
+                    ? 'Conecta Google Drive para adjuntar archivos sin usar tu cuota de Kuraly'
+                    : 'Connect Google Drive to attach files without consuming Kuraly quota';
             case 'legal':
                 return language === 'es'
-                    ? 'Políticas de privacidad, términos de servicio y versión de Veyra'
-                    : 'Privacy policy, terms of service and Veyra version';
+                    ? 'Políticas de privacidad, términos de servicio y versión de Kuraly'
+                    : 'Privacy policy, terms of service and Kuraly version';
             default:
                 return language === 'es'
                     ? 'Personaliza tus alertas, apariencia, widgets y cuenta'
@@ -445,38 +446,14 @@ export default function SettingsScreen() {
                             />
                         </View>
 
-                        {/* SECCIÓN: SISTEMA Y EXPERIMENTAL */}
+                        {/* SECCIÓN: SISTEMA */}
                         <View style={styles.sectionHeaderWrap}>
                             <Text style={[styles.sectionHeaderText, { color: colors.textSecondary }]}>
-                                {language === 'es' ? 'SISTEMA Y EXPERIMENTAL' : 'SYSTEM & EXPERIMENTAL'}
+                                {language === 'es' ? 'SISTEMA' : 'SYSTEM'}
                             </Text>
                         </View>
 
                         <View style={[styles.groupCard, cardBgStyle]}>
-                            <ModernSettingsRow
-                                icon={Zap}
-                                iconColor="#8B5CF6"
-                                iconBg={isDark ? 'rgba(139, 92, 246, 0.15)' : 'rgba(139, 92, 246, 0.10)'}
-                                title={language === 'es' ? 'Laboratorio Colaborativo (PoC Yjs)' : 'Collaborative Lab (PoC Yjs)'}
-                                description={language === 'es' ? 'Editor colaborativo Tiptap + Yjs en tiempo real' : 'Real-time collaborative Tiptap editor'}
-                                value="/poc-yjs"
-                                isLink
-                                onPress={() => router.push('/poc-yjs' as any)}
-                            />
-
-                            <RowDivider />
-                            <ModernSettingsRow
-                                icon={Folder}
-                                iconColor="#3B82F6"
-                                iconBg={isDark ? 'rgba(59, 130, 246, 0.15)' : 'rgba(59, 130, 246, 0.10)'}
-                                title={language === 'es' ? 'PoC Google Drive Picker (P4)' : 'PoC Google Drive Picker (P4)'}
-                                description={language === 'es' ? 'Prueba nativa Identity PICKER_OAUTH_TRIGGER' : 'Native Identity PICKER_OAUTH_TRIGGER test'}
-                                value="/poc-drive"
-                                isLink
-                                onPress={() => router.push('/poc-drive' as any)}
-                            />
-
-                            <RowDivider />
                             <ModernSettingsRow
                                 icon={Shield}
                                 iconColor="#10B981"
@@ -1323,7 +1300,7 @@ export default function SettingsScreen() {
                                 icon={Smartphone}
                                 iconColor="#8B5CF6"
                                 iconBg={isDark ? 'rgba(139, 92, 246, 0.15)' : 'rgba(139, 92, 246, 0.10)'}
-                                title="Veyra Application"
+                                title="Kuraly"
                                 description={`v${Constants.expoConfig?.version || '1.0.0'} (${Platform.OS})`}
                                 value="Build 2026"
                             />
@@ -1334,8 +1311,9 @@ export default function SettingsScreen() {
                 {/* Pie de página con versión en el Hub principal */}
                 {currentSection === 'main' && (
                     <View style={styles.footerWrap}>
+                        <KuralyLogo size={20} style={{ marginBottom: 6 }} />
                         <Text style={[styles.footerVersion, { color: colors.textMuted }]}>
-                            Veyra v{Constants.expoConfig?.version || '1.0.0'} ({Platform.OS})
+                            Kuraly v{Constants.expoConfig?.version || '1.0.0'} ({Platform.OS})
                         </Text>
                     </View>
                 )}

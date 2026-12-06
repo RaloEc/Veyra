@@ -1,7 +1,7 @@
 import { useStore } from '../store/useStore';
 import { useAccentColor, AccentTheme } from './accentColors';
 import { useResolvedTheme } from './useResolvedTheme';
-import { VEYRA_TOKENS, ControlLevelType, VeyraPalette } from './tokens';
+import { KURALY_TOKENS, ControlLevelType, KuralyPalette } from './tokens';
 
 /**
  * useVeyraTheme
@@ -12,30 +12,39 @@ import { VEYRA_TOKENS, ControlLevelType, VeyraPalette } from './tokens';
 export function useVeyraTheme() {
     const { resolvedTheme, isAmoled, isDark } = useResolvedTheme();
     const themeMode = useStore(state => state.theme) || 'system';
-    const accentTheme = (useStore(state => state.accentTheme) || 'blue') as AccentTheme;
+    const accentTheme = (useStore(state => state.accentTheme) || 'teal') as AccentTheme;
     const accentPalette = useAccentColor();
 
-    const modeColors: VeyraPalette = isAmoled
-        ? VEYRA_TOKENS.colors.amoled
-        : (isDark ? VEYRA_TOKENS.colors.dark : VEYRA_TOKENS.colors.light);
+    const modeColors: KuralyPalette = isAmoled
+        ? KURALY_TOKENS.colors.amoled
+        : (isDark ? KURALY_TOKENS.colors.dark : KURALY_TOKENS.colors.light);
 
     // Helper for semantic control level tokens
     const getControlLevelColor = (level?: string | null) => {
         const lvl = (level?.toLowerCase() || 'normal') as ControlLevelType;
         if (lvl === 'critical') {
             return {
-                main: isDark ? VEYRA_TOKENS.colors.semantics.critical.primaryDark : VEYRA_TOKENS.colors.semantics.critical.primary,
-                bg: isDark ? VEYRA_TOKENS.colors.semantics.critical.badgeBgDark : VEYRA_TOKENS.colors.semantics.critical.badgeBgLight,
-                text: isDark ? VEYRA_TOKENS.colors.semantics.critical.badgeTextDark : VEYRA_TOKENS.colors.semantics.critical.badgeTextLight,
-                dot: isDark ? VEYRA_TOKENS.colors.semantics.critical.primaryDark : VEYRA_TOKENS.colors.semantics.critical.dot,
+                main: isDark ? KURALY_TOKENS.colors.semantics.critical.primaryDark : KURALY_TOKENS.colors.semantics.critical.primary,
+                bg: isDark ? KURALY_TOKENS.colors.semantics.critical.badgeBgDark : KURALY_TOKENS.colors.semantics.critical.badgeBgLight,
+                text: isDark ? KURALY_TOKENS.colors.semantics.critical.badgeTextDark : KURALY_TOKENS.colors.semantics.critical.badgeTextLight,
+                dot: isDark ? KURALY_TOKENS.colors.semantics.critical.primaryDark : KURALY_TOKENS.colors.semantics.critical.dot,
+                hasSideBar: true,
+            };
+        }
+        if (lvl === 'strict') {
+            return {
+                main: isDark ? KURALY_TOKENS.colors.semantics.strict.primaryDark : KURALY_TOKENS.colors.semantics.strict.primary,
+                bg: isDark ? KURALY_TOKENS.colors.semantics.strict.badgeBgDark : KURALY_TOKENS.colors.semantics.strict.badgeBgLight,
+                text: isDark ? KURALY_TOKENS.colors.semantics.strict.badgeTextDark : KURALY_TOKENS.colors.semantics.strict.badgeTextLight,
+                dot: isDark ? KURALY_TOKENS.colors.semantics.strict.primaryDark : KURALY_TOKENS.colors.semantics.strict.dot,
                 hasSideBar: true,
             };
         }
         return {
-            main: isDark ? '#71717A' : '#94A3B8',
-            bg: isDark ? VEYRA_TOKENS.colors.semantics.normal.badgeBgDark : VEYRA_TOKENS.colors.semantics.normal.badgeBgLight,
-            text: isDark ? VEYRA_TOKENS.colors.semantics.normal.badgeTextDark : VEYRA_TOKENS.colors.semantics.normal.badgeTextLight,
-            dot: isDark ? '#71717A' : '#94A3B8',
+            main: isDark ? KURALY_TOKENS.colors.semantics.normal.primaryDark : KURALY_TOKENS.colors.semantics.normal.primary,
+            bg: isDark ? KURALY_TOKENS.colors.semantics.normal.badgeBgDark : KURALY_TOKENS.colors.semantics.normal.badgeBgLight,
+            text: isDark ? KURALY_TOKENS.colors.semantics.normal.badgeTextDark : KURALY_TOKENS.colors.semantics.normal.badgeTextLight,
+            dot: isDark ? KURALY_TOKENS.colors.semantics.normal.primaryDark : KURALY_TOKENS.colors.semantics.normal.dot,
             hasSideBar: false,
         };
     };
@@ -51,13 +60,13 @@ export function useVeyraTheme() {
         // Palettes
         colors: modeColors,
         accent: accentPalette,
-        semantics: VEYRA_TOKENS.colors.semantics,
+        semantics: KURALY_TOKENS.colors.semantics,
 
         // Tokens
-        radii: VEYRA_TOKENS.radii,
-        spacing: VEYRA_TOKENS.spacing,
-        motion: VEYRA_TOKENS.motion,
-        typography: VEYRA_TOKENS.typography,
+        radii: KURALY_TOKENS.radii,
+        spacing: KURALY_TOKENS.spacing,
+        motion: KURALY_TOKENS.motion,
+        typography: KURALY_TOKENS.typography,
 
         // Helpers
         getControlLevelColor,

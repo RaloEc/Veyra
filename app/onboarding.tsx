@@ -10,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useTranslation } from 'react-i18next';
 import { AlarmPermissionsModal } from '../src/components/settings/AlarmPermissionsModal';
+import { KuralyLogo } from '../src/components/ui/KuralyLogo';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const TOTAL_STEPS = 3;
@@ -36,6 +37,7 @@ const Step0_Theme = ({ selectedTheme, onSelect, onLogin, t }: any) => {
 
             {/* Gran tipografía superior */}
             <YStack gap="$3" mb="$4">
+                <KuralyLogo size={42} style={{ marginBottom: 4 }} />
                 <Text
                     color="$color"
                     fontWeight="800"

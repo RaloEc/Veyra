@@ -14,6 +14,8 @@ import {
     LayoutAnimation,
     TextInput,
     Modal,
+    Alert,
+    Linking,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -67,6 +69,10 @@ import {
     MapPin,
     Layers,
     Users,
+    MoreVertical,
+    ExternalLink,
+    CheckCircle2,
+    AlertCircle,
 } from '@tamagui/lucide-icons';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -74,6 +80,8 @@ import * as IntentLauncher from 'expo-intent-launcher';
 
 import { useStore } from '../src/store/useStore';
 import { useEventsStore } from '../src/store/useEventsStore';
+import { useNotesStore } from '../src/store/useNotesStore';
+import { hexWithAlpha, formatEventLocationLabel, extractEventMeetingUrl } from '../src/utils/colorUtils';
 import { useSelectionStore } from '../src/store/useSelectionStore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Reminder, CalendarEvent, Tag } from '../src/types/db';
@@ -165,6 +173,7 @@ interface AgendaEventRowProps {
     accent: any;
     onPress: (id: string, itemTime?: number) => void;
     onLongPress?: (id: string) => void;
+    onOpenMenu?: (event: CalendarEvent, itemTime?: number) => void;
     onPressNote: (noteId: string) => void;
     onEdit: (id: string, itemTime?: number) => void;
     onDeleteDismiss: (id: string) => void;
@@ -173,9 +182,7 @@ interface AgendaEventRowProps {
 
 const AgendaEventRow = React.memo(function AgendaEventRow({
     event,
-    tags,
     itemTime,
-    isLast,
     isSelected = false,
     isSelectionMode = false,
     isPast = false,
@@ -186,6 +193,7 @@ const AgendaEventRow = React.memo(function AgendaEventRow({
     accent,
     onPress,
     onLongPress,
+    onOpenMenu,
     onPressNote,
     onEdit,
     onDeleteDismiss,
@@ -193,11 +201,24 @@ const AgendaEventRow = React.memo(function AgendaEventRow({
 }: AgendaEventRowProps) {
     const isRecurring = Boolean(event.repeat_rule && event.repeat_rule !== 'null');
     const evColor = event.color || '#3B82F6';
-    const startStr = useMemo(() => format(new Date(event.start_time_ms), 'HH:mm'), [event.start_time_ms]);
+    const dateLocale = language === 'es' ? es : enUS;
+    const startDate = useMemo(() => new Date(event.start_time_ms), [event.start_time_ms]);
+    const targetDate = useMemo(() => (itemTime ? new Date(itemTime) : startDate), [itemTime, startDate]);
+    const startStr = useMemo(() => format(startDate, 'HH:mm'), [startDate]);
     const endStr = useMemo(() => format(new Date(event.end_time_ms), 'HH:mm'), [event.end_time_ms]);
+    const isTargetToday = useMemo(() => isSameDay(targetDate, new Date(now)), [targetDate, now]);
+    const locationLabel = useMemo(() => formatEventLocationLabel(event.location), [event.location]);
+
+    const datePrefix = !isTargetToday
+        ? `${format(targetDate, 'd MMM', { locale: dateLocale }).toLowerCase()} · `
+        : '';
+    const timeText = Boolean(event.is_all_day)
+        ? (language === 'es' ? 'Todo el día' : 'All day')
+        : `${startStr} - ${endStr}`;
+    const metaLine = `${datePrefix}${timeText}${locationLabel ? ` · ${locationLabel}` : ''}${isRecurring ? ' · ↻' : ''}`;
+
     const isOngoing = useMemo(() => {
         const today = new Date(now);
-        const targetDate = itemTime ? new Date(itemTime) : new Date(event.start_time_ms);
         if (!isSameDay(targetDate, today)) {
             return false;
         }
@@ -209,7 +230,7 @@ const AgendaEventRow = React.memo(function AgendaEventRow({
         const origE = new Date(event.end_time_ms);
         e.setHours(origE.getHours(), origE.getMinutes(), origE.getSeconds(), origE.getMilliseconds());
         return now >= s.getTime() && now <= e.getTime();
-    }, [event, now, itemTime]);
+    }, [event, now, targetDate]);
 
     const measuredHeight = useRef(0);
     const translateX = useSharedValue(0);
@@ -380,42 +401,41 @@ const AgendaEventRow = React.memo(function AgendaEventRow({
                 <GestureDetector gesture={panGesture}>
                     <Reanimated.View
                         style={[
-                            styles.swipeFrontRow,
+                            styles.eventCardSurface,
                             {
-                                backgroundColor: isSelected
-                                    ? (isDark ? 'rgba(59, 130, 246, 0.15)' : 'rgba(59, 130, 246, 0.08)')
-                                    : isOngoing
-                                        ? (isDark ? 'rgba(59, 130, 246, 0.12)' : 'rgba(59, 130, 246, 0.06)')
-                                        : (isDark ? (colors.bg === '#000000' ? colors.surfaceCard : '#1C1F26') : '#FFFFFF'),
+                                backgroundColor: hexWithAlpha(evColor, isOngoing ? 0.11 : 0.05),
+                                borderColor: isSelected
+                                    ? accent.primary
+                                    : hexWithAlpha(evColor, isOngoing ? 0.38 : 0.19),
                                 opacity: isPast ? 0.65 : 1,
                             },
                             rowAnimatedStyle,
                         ]}
                     >
                         <TouchableOpacity
-                            activeOpacity={0.7}
+                            activeOpacity={0.78}
                             onPress={() => {
                                 if (!isDismissing.current) {
                                     onPress(event.id, itemTime);
                                 }
                             }}
                             onLongPress={() => {
-                                if (onLongPress) {
+                                if (isSelectionMode && onLongPress) {
+                                    onLongPress(event.id);
+                                } else if (onOpenMenu) {
+                                    onOpenMenu(event, itemTime);
+                                } else if (onLongPress) {
                                     onLongPress(event.id);
                                 }
                             }}
-                            style={[
-                                styles.agendaItemRow,
-                                isOngoing && {
-                                    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.12)' : 'rgba(59, 130, 246, 0.06)',
-                                },
-                            ]}
+                            style={styles.eventCardTouchable}
                         >
-                            {isSelectionMode ? (
+                            {isSelectionMode && (
                                 <View
                                     style={[
                                         styles.selectionCheck,
                                         {
+                                            marginRight: 8,
                                             backgroundColor: isSelected ? accent.primary : 'transparent',
                                             borderColor: isSelected ? accent.primary : colors.borderMedium,
                                         },
@@ -423,129 +443,76 @@ const AgendaEventRow = React.memo(function AgendaEventRow({
                                 >
                                     {isSelected && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
                                 </View>
-                            ) : null}
-                            <View style={styles.agendaRowContent}>
-                                <View style={styles.agendaRowTitleLine}>
+                            )}
+
+                            {/* Barra vertical izquierda de 3dp */}
+                            <View style={[styles.eventCardLeftBar, { backgroundColor: evColor }]} />
+
+                            <View style={styles.eventCardCol}>
+                                {/* Fila 1: Icono en caja + Título + Badge EN CURSO */}
+                                <View style={styles.eventCardRow1}>
+                                    <View
+                                        style={[
+                                            styles.eventCardIconBox,
+                                            {
+                                                backgroundColor: hexWithAlpha(evColor, 0.13),
+                                                borderColor: hexWithAlpha(evColor, 0.21),
+                                            },
+                                        ]}
+                                    >
+                                        <CalendarIcon size={10} color={evColor as any} />
+                                    </View>
+
                                     <Text
-                                        style={[styles.agendaRowTitle, { color: isPast ? colors.textMuted : colors.textPrimary }]}
+                                        style={[
+                                            styles.eventCardTitle,
+                                            { color: isPast ? colors.textMuted : colors.textPrimary },
+                                        ]}
                                         numberOfLines={1}
+                                        ellipsizeMode="tail"
                                     >
                                         {event.title}
                                     </Text>
+
                                     {isOngoing && !isPast && (
-                                        <View style={[styles.liveBadge, { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#DBEAFE' }]}>
-                                            <View style={[styles.liveDot, { backgroundColor: '#3B82F6' }]} />
-                                            <Text style={[styles.liveBadgeText, { color: '#3B82F6' }]}>
-                                                {language === 'es' ? 'En curso' : 'Now'}
+                                        <View style={[styles.liveBadge, { backgroundColor: hexWithAlpha(evColor, 0.14) }]}>
+                                            <View style={[styles.liveDot, { backgroundColor: evColor }]} />
+                                            <Text style={[styles.liveBadgeText, { color: evColor }]}>
+                                                {language === 'es' ? 'EN CURSO' : 'LIVE'}
                                             </Text>
                                         </View>
                                     )}
                                 </View>
 
-                                <View style={styles.agendaRowMetaLine}>
-                                    <View style={styles.agendaRowTimeWrap}>
-                                        {Boolean(event.is_all_day) ? (
-                                            <Text style={{ fontSize: 11.5 }}>
-                                                {Boolean(event.is_birthday_like || looksLikeBirthday(event.title)) ? '🎂' : '📅'}
-                                            </Text>
-                                        ) : (
-                                            <CalendarIcon size={11} color={isPast ? colors.textMuted : evColor} />
-                                        )}
-                                        <Text style={[styles.agendaRowTimeText, { color: isPast ? colors.textMuted : (event.is_birthday_like ? '#EC4899' : evColor) }]}>
-                                            {Boolean(event.is_all_day)
-                                                ? (Boolean(event.is_birthday_like || looksLikeBirthday(event.title))
-                                                    ? (language === 'es' ? 'Cumpleaños' : 'Birthday')
-                                                    : (language === 'es' ? 'Todo el día' : 'All day'))
-                                                : `${startStr} - ${endStr}`}
-                                        </Text>
-                                        {isPast && !event.is_all_day && (
-                                            <Text style={{ fontSize: 10, color: colors.textMuted, marginLeft: 4, fontWeight: '500' }}>
-                                                · {language === 'es' ? 'Finalizado' : 'Ended'}
-                                            </Text>
-                                        )}
-                                    </View>
-
-                                    {event.location ? (
-                                        <View style={styles.agendaRowLocationWrap}>
-                                            <MapPin size={10.5} color={colors.textMuted} />
-                                            <Text style={[styles.agendaRowLocationText, { color: colors.textSecondary }]} numberOfLines={1}>
-                                                {event.location}
-                                            </Text>
-                                        </View>
-                                    ) : null}
+                                {/* Fila 2: Metadatos + icono discreto de nota */}
+                                <View style={styles.eventCardRow2}>
+                                    <Text
+                                        style={[styles.eventCardMetaText, { color: colors.textSecondary }]}
+                                        numberOfLines={1}
+                                        ellipsizeMode="tail"
+                                    >
+                                        {metaLine}
+                                    </Text>
 
                                     {event.note_id ? (
                                         <TouchableOpacity
+                                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                                             activeOpacity={0.7}
                                             onPress={(e) => {
                                                 if (e && e.stopPropagation) e.stopPropagation();
                                                 onPressNote(event.note_id!);
                                             }}
-                                            style={[
-                                                styles.agendaRowMiniChip,
-                                                { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.15)' : 'rgba(59, 130, 246, 0.08)' },
-                                            ]}
+                                            style={styles.eventCardNoteBtn}
                                         >
-                                            <FileText size={9.5} color="#3B82F6" />
-                                            <Text style={[styles.agendaRowMiniChipText, { color: '#3B82F6' }]}>
-                                                {language === 'es' ? 'Nota' : 'Note'}
-                                            </Text>
+                                            <FileText size={12} color={colors.textMuted as any} />
                                         </TouchableOpacity>
                                     ) : null}
-
-                                    {tags && tags.length > 0 && (
-                                        <View style={styles.tagChipsRow}>
-                                            {tags.slice(0, 2).map(tag => (
-                                                <View
-                                                    key={tag.id}
-                                                    style={[
-                                                        styles.itemTagChip,
-                                                        {
-                                                            backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)',
-                                                            borderColor: tag.color ? `${tag.color}40` : (isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)'),
-                                                        }
-                                                    ]}
-                                                >
-                                                    <Text
-                                                        style={[
-                                                            styles.itemTagChipText,
-                                                            { color: tag.color || (isDark ? '#93C5FD' : '#2563EB') }
-                                                        ]}
-                                                        numberOfLines={1}
-                                                    >
-                                                        #{tag.name}
-                                                    </Text>
-                                                </View>
-                                            ))}
-                                            {tags.length > 2 && (
-                                                <View
-                                                    style={[
-                                                        styles.itemTagChipMore,
-                                                        { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)' }
-                                                    ]}
-                                                >
-                                                    <Text style={[styles.itemTagChipMoreText, { color: colors.textMuted }]}>
-                                                        +{tags.length - 2}
-                                                    </Text>
-                                                </View>
-                                            )}
-                                        </View>
-                                    )}
                                 </View>
                             </View>
-
-                            <TouchableOpacity
-                                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                                onPress={() => onEdit(event.id, itemTime)}
-                                style={styles.agendaRowActionBtn}
-                            >
-                                <Edit3 size={13} color={colors.textMuted} />
-                            </TouchableOpacity>
                         </TouchableOpacity>
                     </Reanimated.View>
                 </GestureDetector>
             </View>
-            {!isLast && <VeyraDivider style={styles.rowDivider} />}
         </Reanimated.View>
     );
 });
@@ -553,44 +520,59 @@ const AgendaEventRow = React.memo(function AgendaEventRow({
 interface AgendaReminderRowProps {
     item: Reminder;
     tags?: Tag[];
+    linkedNote?: { id: string; title: string } | null;
+    linkedEvent?: { id: string; title: string; color?: string | null } | null;
     isLast: boolean;
     isSelected: boolean;
     isSelectionMode: boolean;
     isSubtasksExpanded: boolean;
     language: string;
     isDark: boolean;
+    isAmoled: boolean;
     colors: any;
     accent: any;
     now: number;
     onPressRow: (id: string) => void;
     onLongPressRow: (id: string) => void;
+    onOpenMenu: (item: Reminder) => void;
+    onPressNote: (noteId: string) => void;
+    onPressEvent: (eventId: string) => void;
     onToggleCardSubtasks: (id: string, e?: any) => void;
     onToggleSubtask: (reminderId: string, subtaskId: string) => void;
     onCompleteDismiss: (id: string) => void;
+    onUncomplete?: (id: string) => void;
     onDeleteDismiss: (id: string) => void;
 }
 
 const AgendaReminderRow = React.memo(function AgendaReminderRow({
     item,
     tags,
-    isLast,
+    linkedNote,
+    linkedEvent,
     isSelected,
     isSelectionMode,
     isSubtasksExpanded,
     language,
     isDark,
+    isAmoled,
     colors,
     accent,
     now,
     onPressRow,
     onLongPressRow,
+    onOpenMenu,
+    onPressNote,
+    onPressEvent,
     onToggleCardSubtasks,
     onToggleSubtask,
     onCompleteDismiss,
+    onUncomplete,
     onDeleteDismiss,
 }: AgendaReminderRowProps) {
-    const risk = calculateRiskInfo(item.due_date_ms, now, isDark, colors.textSecondary);
-    const isCritical = item.control_level === 'critical';
+    const isCompleted = item.status === 'completed';
+    const isCritical = item.control_level === 'critical' || item.priority === 3;
+    const isSnoozed = !isCompleted && (item.status === 'snoozed' || Boolean(item.snooze_until_ms && item.snooze_until_ms > now));
+    const dateLocale = language === 'es' ? es : enUS;
 
     const { subtasksList, completedSubtasks } = useMemo(() => {
         if (!item.subtasks) return { subtasksList: [], completedSubtasks: 0 };
@@ -603,28 +585,80 @@ const AgendaReminderRow = React.memo(function AgendaReminderRow({
         return { subtasksList: [], completedSubtasks: 0 };
     }, [item.subtasks]);
 
-    const { imageAttachments, docAttachments } = useMemo(() => {
-        if (!item.attachments) return { imageAttachments: [], docAttachments: [] };
+    const totalAttachments = useMemo(() => {
+        if (!item.attachments) return 0;
         try {
             const parsed = JSON.parse(item.attachments);
-            if (Array.isArray(parsed)) {
-                const img = parsed.filter((att: any) => {
-                    const uri = typeof att === 'string' ? att : att?.uri;
-                    return (
-                        uri &&
-                        (uri.toLowerCase().match(/\.(jpg|jpeg|png|gif|webp|heic)$/i) ||
-                            uri.startsWith('data:image') ||
-                            uri.startsWith('file://'))
-                    );
-                });
-                const doc = parsed.filter((att: any) => !img.includes(att));
-                return { imageAttachments: img, docAttachments: doc };
-            }
-        } catch { }
-        return { imageAttachments: [], docAttachments: [] };
+            return Array.isArray(parsed) ? parsed.length : 0;
+        } catch {
+            return 0;
+        }
     }, [item.attachments]);
 
-    const timeStr = useMemo(() => format(new Date(item.due_date_ms), 'HH:mm'), [item.due_date_ms]);
+    const hasRepeat = useMemo(() => {
+        if (!item.repeat_rule) return false;
+        try {
+            const rule = JSON.parse(item.repeat_rule);
+            return Boolean(rule.type && rule.type !== 'none');
+        } catch {
+            return false;
+        }
+    }, [item.repeat_rule]);
+
+    const { formattedTime, statusLabel, statusColor } = useMemo(() => {
+        const dueDate = new Date(item.due_date_ms);
+        const hm = format(dueDate, 'HH:mm');
+        const prefix = !isToday(dueDate) ? `${format(dueDate, 'd MMM', { locale: dateLocale }).toLowerCase()} • ` : '';
+
+        if (isCompleted) {
+            return {
+                formattedTime: `${prefix}${hm}`,
+                statusLabel: language === 'es' ? '• Hecho' : '• Done',
+                statusColor: colors.textMuted,
+            };
+        }
+
+        if (isSnoozed) {
+            const snoozeTarget = item.snooze_until_ms && item.snooze_until_ms > now ? item.snooze_until_ms : item.due_date_ms;
+            const mins = Math.max(1, differenceInMinutes(snoozeTarget, now));
+            return {
+                formattedTime: `${prefix}${hm}`,
+                statusLabel: language === 'es' ? `• Pospuesto (${mins}m)` : `• Snoozed (${mins}m)`,
+                statusColor: '#FBBF24',
+            };
+        }
+
+        const diffMin = differenceInMinutes(item.due_date_ms, now);
+        if (diffMin < 0) {
+            return {
+                formattedTime: `${prefix}${hm}`,
+                statusLabel: language === 'es' ? '• Vencido' : '• Overdue',
+                statusColor: '#FB7185',
+            };
+        }
+        if (diffMin < 60) {
+            const mins = Math.max(1, diffMin);
+            return {
+                formattedTime: `${prefix}${hm}`,
+                statusLabel: language === 'es' ? `• En ${mins}m` : `• In ${mins}m`,
+                statusColor: '#FBBF24',
+            };
+        }
+        if (diffMin < 1440) {
+            const hrs = Math.max(1, Math.floor(diffMin / 60));
+            return {
+                formattedTime: `${prefix}${hm}`,
+                statusLabel: language === 'es' ? `• En ${hrs}h` : `• In ${hrs}h`,
+                statusColor: colors.textSecondary,
+            };
+        }
+        const days = Math.max(1, Math.floor(diffMin / 1440));
+        return {
+            formattedTime: `${prefix}${hm}`,
+            statusLabel: language === 'es' ? `• En ${days}d` : `• In ${days}d`,
+            statusColor: colors.textSecondary,
+        };
+    }, [item.due_date_ms, item.snooze_until_ms, isCompleted, isSnoozed, now, language, dateLocale, colors.textMuted, colors.textSecondary]);
 
     const measuredHeight = useRef(0);
     const translateX = useSharedValue(0);
@@ -758,9 +792,20 @@ const AgendaReminderRow = React.memo(function AgendaReminderRow({
         };
     });
 
-    const priorityColor = isCritical
-        ? (isDark ? '#FB7185' : '#E11D48')
-        : (isDark ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.15)');
+    const hasChipsRow =
+        subtasksList.length > 0 ||
+        hasRepeat ||
+        totalAttachments > 0 ||
+        Boolean(linkedNote) ||
+        Boolean(linkedEvent) ||
+        Boolean(tags && tags.length > 0);
+
+    const cardBg = isAmoled ? '#000000' : (isDark ? colors.surfaceCard : '#FFFFFF');
+    const cardBorder = isSelected
+        ? accent.primary
+        : (isDark ? 'rgba(255, 255, 255, 0.10)' : '#E2E8F0');
+    const chipBg = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.05)';
+    const chipBorder = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)';
 
     return (
         <Reanimated.View
@@ -773,15 +818,7 @@ const AgendaReminderRow = React.memo(function AgendaReminderRow({
                 }
             }}
         >
-            <View
-                collapsable={false}
-                style={[
-                    styles.agendaRowWrapper,
-                    isSelected && {
-                        backgroundColor: isDark ? 'rgba(59, 130, 246, 0.15)' : 'rgba(59, 130, 246, 0.08)',
-                    },
-                ]}
-            >
+            <View collapsable={false} style={styles.agendaRowWrapper}>
                 <Reanimated.View style={[styles.swipeActionBg, bgAnimatedStyle]}>
                     <Reanimated.View style={[styles.swipeActionContentLeft, leftActionStyle]}>
                         <Check size={18} color="#FFFFFF" strokeWidth={3} />
@@ -802,164 +839,240 @@ const AgendaReminderRow = React.memo(function AgendaReminderRow({
                         sharedTransitionTag={`reminder-card-${item.id}`}
                         sharedTransitionStyle={reminderSharedTransition}
                         style={[
-                            styles.swipeFrontRow,
+                            styles.reminderCardSurface,
                             {
-                                backgroundColor: isSelected
-                                    ? (isDark ? 'rgba(59, 130, 246, 0.15)' : 'rgba(59, 130, 246, 0.08)')
-                                    : (isDark ? (colors.bg === '#000000' ? colors.surfaceCard : '#1C1F26') : '#FFFFFF'),
+                                backgroundColor: cardBg,
+                                borderColor: cardBorder,
+                                opacity: isCompleted ? 0.55 : 1,
                             },
                             rowAnimatedStyle,
                         ]}
                     >
                         <TouchableOpacity
-                            activeOpacity={0.75}
+                            activeOpacity={0.78}
                             onPress={() => {
                                 if (!isDismissing.current) {
                                     onPressRow(item.id);
                                 }
                             }}
                             onLongPress={() => onLongPressRow(item.id)}
-                            style={styles.agendaItemRow}
+                            style={styles.reminderCardCol}
                         >
-                            {isSelectionMode ? (
-                                <View
+                            {/* Fila 1: Checkbox circular (16dp) + Título + ALTA + Compartido + Menú 3 puntos */}
+                            <View style={styles.reminderCardRow1}>
+                                {isSelectionMode ? (
+                                    <View
+                                        style={[
+                                            styles.reminderCheckboxCircle,
+                                            {
+                                                backgroundColor: isSelected ? accent.primary : 'transparent',
+                                                borderColor: isSelected ? accent.primary : colors.borderMedium,
+                                            },
+                                        ]}
+                                    >
+                                        {isSelected && <Check size={10} color="#FFFFFF" strokeWidth={3} />}
+                                    </View>
+                                ) : (
+                                    <TouchableOpacity
+                                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                        activeOpacity={0.7}
+                                        onPress={(e) => {
+                                            if (e && e.stopPropagation) e.stopPropagation();
+                                            if (isCompleted) {
+                                                onUncomplete?.(item.id);
+                                            } else {
+                                                triggerDismiss('complete');
+                                            }
+                                        }}
+                                        style={[
+                                            styles.reminderCheckboxCircle,
+                                            isCompleted
+                                                ? { backgroundColor: accent.primary, borderColor: accent.primary }
+                                                : isCritical
+                                                    ? { borderColor: '#FB7185', backgroundColor: 'rgba(251, 113, 133, 0.10)' }
+                                                    : { borderColor: isDark ? 'rgba(255, 255, 255, 0.28)' : '#CBD5E1', backgroundColor: 'transparent' },
+                                        ]}
+                                    >
+                                        {isCompleted && <Check size={10} color="#FFFFFF" strokeWidth={3} />}
+                                    </TouchableOpacity>
+                                )}
+
+                                <Text
                                     style={[
-                                        styles.selectionCheck,
+                                        styles.reminderCardTitle,
                                         {
-                                            backgroundColor: isSelected ? accent.primary : 'transparent',
-                                            borderColor: isSelected ? accent.primary : colors.borderMedium,
+                                            color: isCompleted ? colors.textMuted : colors.textPrimary,
+                                            textDecorationLine: isCompleted ? 'line-through' : 'none',
                                         },
                                     ]}
+                                    numberOfLines={1}
+                                    ellipsizeMode="tail"
                                 >
-                                    {isSelected && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
-                                </View>
-                            ) : (
-                                <View style={[styles.reminderSidePill, { backgroundColor: priorityColor }]} />
-                            )}
+                                    {item.title}
+                                </Text>
 
-                            <View style={styles.agendaRowContent}>
-                                <View style={styles.agendaRowTitleLine}>
-                                    <Text
-                                        style={[
-                                            styles.agendaRowTitle,
-                                            { color: colors.textPrimary },
-                                        ]}
-                                        numberOfLines={1}
-                                    >
-                                        {item.title}
-                                    </Text>
-                                    {(item.is_shared === 1 || item.shared_owner_id) && (
-                                        <View style={{ marginLeft: 6, opacity: 0.85 }}>
-                                            <Users size={12} color={accent.primary as any} strokeWidth={2.4} />
-                                        </View>
-                                    )}
-                                </View>
-
-                                <View style={styles.agendaRowMetaLine}>
-                                    <View style={styles.agendaRowTimeWrap}>
-                                        <Clock size={11} color={risk.color} />
-                                        <Text style={[styles.agendaRowTimeText, { color: risk.color }]}>
-                                            {timeStr}
-                                        </Text>
-                                        <Text style={[styles.agendaRowRiskText, { color: colors.textMuted }]}>
-                                            • {risk.text}
+                                {isCritical && !isCompleted && (
+                                    <View style={styles.altaBadge}>
+                                        <Text style={styles.altaBadgeText}>
+                                            {language === 'es' ? 'ALTA' : 'HIGH'}
                                         </Text>
                                     </View>
+                                )}
 
+                                {(item.is_shared === 1 || item.shared_owner_id) && (
+                                    <View style={styles.sharedOwnerWrap}>
+                                        <Users size={10} color={accent.primary as any} strokeWidth={2.4} />
+                                        {Boolean(item.shared_owner_name) && (
+                                            <Text
+                                                style={[styles.sharedOwnerText, { color: colors.textSecondary }]}
+                                                numberOfLines={1}
+                                                ellipsizeMode="tail"
+                                            >
+                                                {item.shared_owner_name}
+                                            </Text>
+                                        )}
+                                    </View>
+                                )}
+
+                                {!isSelectionMode && (
+                                    <TouchableOpacity
+                                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                        activeOpacity={0.7}
+                                        onPress={(e) => {
+                                            if (e && e.stopPropagation) e.stopPropagation();
+                                            onOpenMenu(item);
+                                        }}
+                                        style={styles.cardMoreBtn}
+                                    >
+                                        <MoreVertical size={13} color={colors.textMuted as any} />
+                                    </TouchableOpacity>
+                                )}
+                            </View>
+
+                            {/* Fila 2: Reloj 10dp + Hora Monospace 10.5sp + Estado relativo 9.5sp */}
+                            <View style={styles.reminderCardRow2}>
+                                <Clock size={10} color={statusColor as any} />
+                                <Text style={[styles.reminderMonoTime, { color: colors.textSecondary }]}>
+                                    {formattedTime}
+                                </Text>
+                                <Text style={[styles.reminderStatusText, { color: statusColor }]} numberOfLines={1}>
+                                    {statusLabel}
+                                </Text>
+                            </View>
+
+                            {/* Fila 3: Chips con wrap (solo si hay datos) */}
+                            {hasChipsRow && (
+                                <View style={styles.reminderChipsWrap}>
                                     {subtasksList.length > 0 && (
                                         <TouchableOpacity
                                             activeOpacity={0.7}
                                             onPress={(e) => onToggleCardSubtasks(item.id, e)}
                                             style={[
-                                                styles.agendaRowMiniChip,
+                                                styles.webMetaChip,
                                                 {
-                                                    backgroundColor: isSubtasksExpanded
-                                                        ? (isDark ? 'rgba(59, 130, 246, 0.2)' : 'rgba(59, 130, 246, 0.12)')
-                                                        : (isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.04)'),
+                                                    backgroundColor: isSubtasksExpanded ? hexWithAlpha(accent.primary, 0.14) : chipBg,
+                                                    borderColor: isSubtasksExpanded ? hexWithAlpha(accent.primary, 0.30) : chipBorder,
                                                 },
                                             ]}
                                         >
-                                            <CheckSquare size={9.5} color={completedSubtasks === subtasksList.length ? (isDark ? '#34D399' : '#10B981') : accent.primary} />
-                                            <Text style={[styles.agendaRowMiniChipText, { color: colors.textSecondary }]}>
+                                            <CheckSquare size={10} color={accent.primary as any} />
+                                            <Text style={[styles.webMetaChipText, { color: colors.textSecondary }]}>
                                                 {completedSubtasks}/{subtasksList.length}
                                             </Text>
                                             <ChevronDown
-                                                size={9.5}
-                                                color={colors.textMuted}
+                                                size={10}
+                                                color={colors.textMuted as any}
                                                 style={{ transform: [{ rotate: isSubtasksExpanded ? '180deg' : '0deg' }] }}
                                             />
                                         </TouchableOpacity>
                                     )}
 
-                                    {item.repeat_rule && (() => {
-                                        try {
-                                            const rule = JSON.parse(item.repeat_rule!);
-                                            return rule.type && rule.type !== 'none' ? (
-                                                <View style={[styles.agendaRowMiniChip, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.04)' }]}>
-                                                    <Repeat size={9.5} color={colors.textMuted} />
-                                                </View>
-                                            ) : null;
-                                        } catch {
-                                            return null;
-                                        }
-                                    })()}
-
-                                    {imageAttachments.length > 0 && (
-                                        <View style={[styles.agendaRowMiniChip, { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.1)' : 'rgba(37, 99, 235, 0.06)' }]}>
-                                            <ImageIcon size={9.5} color={accent.primary} />
-                                            <Text style={[styles.agendaRowMiniChipText, { color: accent.primary }]}>
-                                                {imageAttachments.length}
+                                    {hasRepeat && (
+                                        <View style={[styles.webMetaChip, { backgroundColor: chipBg, borderColor: chipBorder }]}>
+                                            <Repeat size={10} color={accent.primary as any} />
+                                            <Text style={[styles.webMetaChipText, { color: colors.textSecondary }]}>
+                                                {language === 'es' ? 'Repetir' : 'Repeat'}
                                             </Text>
                                         </View>
                                     )}
-                                    {docAttachments.length > 0 && (
-                                        <View style={[styles.agendaRowMiniChip, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.04)' }]}>
-                                            <Paperclip size={9.5} color={colors.textMuted} />
+
+                                    {totalAttachments > 0 && (
+                                        <View style={[styles.webMetaChip, { backgroundColor: chipBg, borderColor: chipBorder }]}>
+                                            <Paperclip size={10} color={colors.textMuted as any} />
+                                            <Text style={[styles.webMetaChipText, { color: colors.textSecondary }]}>
+                                                {totalAttachments}
+                                            </Text>
                                         </View>
                                     )}
 
-                                    {tags && tags.length > 0 && (
-                                        <View style={styles.tagChipsRow}>
-                                            {tags.slice(0, 2).map(tag => (
-                                                <View
-                                                    key={tag.id}
-                                                    style={[
-                                                        styles.itemTagChip,
-                                                        {
-                                                            backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)',
-                                                            borderColor: tag.color ? `${tag.color}40` : (isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)'),
-                                                        }
-                                                    ]}
-                                                >
-                                                    <Text
-                                                        style={[
-                                                            styles.itemTagChipText,
-                                                            { color: tag.color || (isDark ? '#93C5FD' : '#2563EB') }
-                                                        ]}
-                                                        numberOfLines={1}
-                                                    >
-                                                        #{tag.name}
-                                                    </Text>
-                                                </View>
-                                            ))}
-                                            {tags.length > 2 && (
-                                                <View
-                                                    style={[
-                                                        styles.itemTagChipMore,
-                                                        { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)' }
-                                                    ]}
-                                                >
-                                                    <Text style={[styles.itemTagChipMoreText, { color: colors.textMuted }]}>
-                                                        +{tags.length - 2}
-                                                    </Text>
-                                                </View>
-                                            )}
-                                        </View>
+                                    {linkedNote && (
+                                        <TouchableOpacity
+                                            activeOpacity={0.7}
+                                            onPress={(e) => {
+                                                if (e && e.stopPropagation) e.stopPropagation();
+                                                onPressNote(linkedNote.id);
+                                            }}
+                                            style={[styles.webMetaChip, { backgroundColor: chipBg, borderColor: chipBorder, maxWidth: 150 }]}
+                                        >
+                                            <FileText size={10} color={accent.primary as any} />
+                                            <Text
+                                                style={[styles.webMetaChipText, { color: colors.textSecondary, flexShrink: 1 }]}
+                                                numberOfLines={1}
+                                                ellipsizeMode="tail"
+                                            >
+                                                {linkedNote.title || (language === 'es' ? 'Nota' : 'Note')}
+                                            </Text>
+                                        </TouchableOpacity>
                                     )}
+
+                                    {linkedEvent && (
+                                        <TouchableOpacity
+                                            activeOpacity={0.7}
+                                            onPress={(e) => {
+                                                if (e && e.stopPropagation) e.stopPropagation();
+                                                onPressEvent(linkedEvent.id);
+                                            }}
+                                            style={[styles.webMetaChip, { backgroundColor: chipBg, borderColor: chipBorder, maxWidth: 150 }]}
+                                        >
+                                            <View style={[styles.linkedEventDot, { backgroundColor: linkedEvent.color || '#3B82F6' }]} />
+                                            <CalendarIcon size={10} color={accent.primary as any} />
+                                            <Text
+                                                style={[styles.webMetaChipText, { color: colors.textSecondary, flexShrink: 1 }]}
+                                                numberOfLines={1}
+                                                ellipsizeMode="tail"
+                                            >
+                                                {linkedEvent.title}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    )}
+
+                                    {tags && tags.length > 0 && tags.slice(0, 2).map(tag => (
+                                        <View
+                                            key={tag.id}
+                                            style={[
+                                                styles.webMetaChip,
+                                                {
+                                                    backgroundColor: chipBg,
+                                                    borderColor: tag.color ? `${tag.color}40` : chipBorder,
+                                                },
+                                            ]}
+                                        >
+                                            <Text
+                                                style={[
+                                                    styles.webMetaChipText,
+                                                    { color: tag.color || accent.primary },
+                                                ]}
+                                                numberOfLines={1}
+                                            >
+                                                #{tag.name}
+                                            </Text>
+                                        </View>
+                                    ))}
                                 </View>
-                            </View>
+                            )}
                         </TouchableOpacity>
 
+                        {/* Acordeón inline de subtareas */}
                         {isSubtasksExpanded && subtasksList.length > 0 && (
                             <View style={[styles.agendaRowSubtasksBox, { borderTopColor: colors.borderSubtle }]}>
                                 {subtasksList.map((st: any) => (
@@ -980,7 +1093,7 @@ const AgendaReminderRow = React.memo(function AgendaReminderRow({
                                                     : { borderColor: colors.borderMedium },
                                             ]}
                                         >
-                                            {st.completed && <Check size={9} color="#FFFFFF" strokeWidth={3} />}
+                                            {st.completed && <Check size={8} color="#FFFFFF" strokeWidth={3} />}
                                         </View>
                                         <Text
                                             style={[
@@ -1001,7 +1114,6 @@ const AgendaReminderRow = React.memo(function AgendaReminderRow({
                     </Reanimated.View>
                 </GestureDetector>
             </View>
-            {!isLast && <VeyraDivider style={styles.rowDivider} />}
         </Reanimated.View>
     );
 });
@@ -1014,6 +1126,7 @@ export default function HomeScreen() {
         reminders,
         loadReminders,
         markAsCompleted,
+        markAsPending,
         markRemindersAsCompleted,
         snoozeReminder,
         snoozeRemindersBatch,
@@ -1040,9 +1153,12 @@ export default function HomeScreen() {
         loadEventsForDate,
         deleteEvent,
         deleteEventOccurrence,
+        updateEvent,
     } = useEventsStore();
 
-    const { colors, typography, radii, spacing, accent, isDark, getControlLevelColor } = useVeyraTheme();
+    const notes = useNotesStore(state => state.notes);
+
+    const { colors, typography, radii, spacing, accent, isDark, isAmoled, getControlLevelColor } = useVeyraTheme();
 
     const [agendaFilter, setAgendaFilter] = useState<'all' | 'reminders' | 'events' | 'birthdays'>('all');
     const [selectedTagSlugs, setSelectedTagSlugs] = useState<string[]>([]);
@@ -1064,6 +1180,32 @@ export default function HomeScreen() {
     const [searchQuery, setSearchQuery] = useState('');
     const [isSearching, setIsSearching] = useState(false);
     const [showPastTodayEvents, setShowPastTodayEvents] = useState(false);
+    const [showCompletedSection, setShowCompletedSection] = useState(false);
+    const [contextMenuTarget, setContextMenuTarget] = useState<
+        | { type: 'reminder'; item: Reminder }
+        | { type: 'event'; event: CalendarEvent; itemTime?: number }
+        | null
+    >(null);
+
+    const notesById = useMemo(() => {
+        const map: Record<string, { id: string; title: string }> = {};
+        for (const n of notes) {
+            if (!n.deleted) {
+                map[n.id] = { id: n.id, title: n.title || '' };
+            }
+        }
+        return map;
+    }, [notes]);
+
+    const eventsById = useMemo(() => {
+        const map: Record<string, { id: string; title: string; color?: string | null }> = {};
+        for (const ev of events) {
+            if (!ev.deleted) {
+                map[ev.id] = { id: ev.id, title: ev.title, color: ev.color };
+            }
+        }
+        return map;
+    }, [events]);
 
     const selectionAnim = useRef(new Animated.Value(0)).current;
     const completeButtonAnim = useRef(new Animated.Value(1)).current;
@@ -1099,11 +1241,15 @@ export default function HomeScreen() {
     useEffect(() => {
         (async () => {
             try {
-                const savedType = await AsyncStorage.getItem('@veyra_home_type_filter');
+                const savedType =
+                    (await AsyncStorage.getItem('@kuraly_home_type_filter')) ??
+                    (await AsyncStorage.getItem('@veyra_home_type_filter'));
                 if (savedType && ['all', 'reminders', 'events', 'birthdays'].includes(savedType)) {
                     setAgendaFilter(savedType as any);
                 }
-                const savedTags = await AsyncStorage.getItem('@veyra_home_tag_filters');
+                const savedTags =
+                    (await AsyncStorage.getItem('@kuraly_home_tag_filters')) ??
+                    (await AsyncStorage.getItem('@veyra_home_tag_filters'));
                 if (savedTags) {
                     const parsed = JSON.parse(savedTags);
                     if (Array.isArray(parsed)) setSelectedTagSlugs(parsed);
@@ -1127,14 +1273,14 @@ export default function HomeScreen() {
     const handleSelectAgendaFilter = useCallback((filter: 'all' | 'reminders' | 'events' | 'birthdays') => {
         LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
         setAgendaFilter(filter);
-        AsyncStorage.setItem('@veyra_home_type_filter', filter).catch(() => { });
+        AsyncStorage.setItem('@kuraly_home_type_filter', filter).catch(() => { });
     }, []);
 
     const handleToggleTagFilter = useCallback((slug: string) => {
         LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
         setSelectedTagSlugs(prev => {
             const next = prev.includes(slug) ? prev.filter(s => s !== slug) : [...prev, slug];
-            AsyncStorage.setItem('@veyra_home_tag_filters', JSON.stringify(next)).catch(() => { });
+            AsyncStorage.setItem('@kuraly_home_tag_filters', JSON.stringify(next)).catch(() => { });
             return next;
         });
     }, []);
@@ -1142,6 +1288,7 @@ export default function HomeScreen() {
     const handleClearTagFilters = useCallback(() => {
         LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
         setSelectedTagSlugs([]);
+        AsyncStorage.removeItem('@kuraly_home_tag_filters').catch(() => { });
         AsyncStorage.removeItem('@veyra_home_tag_filters').catch(() => { });
     }, []);
 
@@ -1541,10 +1688,13 @@ export default function HomeScreen() {
             const sortedDayItems = group.items.sort((a, b) => a.time_ms - b.time_ms);
 
             let sectionTitle = '';
+            const shortDayStr = format(dayDate, language === 'es' ? 'EEE, d MMM' : 'EEE, MMM d', { locale })
+                .replace(/\./g, '')
+                .toUpperCase();
             if (isTomorrow(dayDate)) {
-                sectionTitle = language === 'es' ? 'Mañana' : 'Tomorrow';
+                sectionTitle = `${language === 'es' ? 'MAÑANA' : 'TOMORROW'} · ${shortDayStr}`;
             } else {
-                sectionTitle = format(dayDate, language === 'es' ? "EEEE, d 'de' MMMM" : 'EEEE, MMMM d', { locale });
+                sectionTitle = shortDayStr;
             }
 
             sections.push({
@@ -1567,6 +1717,10 @@ export default function HomeScreen() {
 
     const todayCompletedList = useMemo(() => {
         return history.filter(h => isToday(h.last_modified_ms) && h.status === 'completed');
+    }, [history]);
+
+    const completedRemindersList = useMemo(() => {
+        return history.filter(h => h.status === 'completed' && !h.deleted);
     }, [history]);
 
     const totalTodayTasks = todayPendingReminders.length + todayCompletedList.length;
@@ -1611,6 +1765,60 @@ export default function HomeScreen() {
 
     const allFilterCount = tasksFilterCount + eventsFilterCount;
 
+    const visibleTags = useMemo(() => {
+        const countsBySlug = new Map<string, number>();
+        const todayDate = new Date();
+
+        if (agendaFilter !== 'events') {
+            for (const r of sortedReminders) {
+                if (r.status !== 'pending') continue;
+                if (selectedCalendarDate && !isSameDay(new Date(r.due_date_ms), selectedCalendarDate)) continue;
+                if (agendaFilter === 'birthdays' && !looksLikeBirthday(r.title)) continue;
+
+                const tags = itemTagsMap[r.id];
+                if (!tags || tags.length === 0) continue;
+                const seen = new Set<string>();
+                for (const tag of tags) {
+                    if (seen.has(tag.slug)) continue;
+                    seen.add(tag.slug);
+                    countsBySlug.set(tag.slug, (countsBySlug.get(tag.slug) || 0) + 1);
+                }
+            }
+        }
+
+        if (agendaFilter !== 'reminders') {
+            for (const e of events) {
+                if (e.deleted) continue;
+                if (selectedCalendarDate) {
+                    if (!isEventOccurringOnDate(e, selectedCalendarDate)) continue;
+                } else {
+                    const isVisibleEvent =
+                        isEventOccurringOnDate(e, todayDate) ||
+                        Boolean(e.repeat_rule && e.repeat_rule !== 'null') ||
+                        !isPast(e.start_time_ms);
+                    if (!isVisibleEvent) continue;
+                }
+                if (agendaFilter === 'birthdays' && !(e.is_birthday_like || looksLikeBirthday(e.title))) continue;
+
+                const tags = itemTagsMap[e.id];
+                if (!tags || tags.length === 0) continue;
+                const seen = new Set<string>();
+                for (const tag of tags) {
+                    if (seen.has(tag.slug)) continue;
+                    seen.add(tag.slug);
+                    countsBySlug.set(tag.slug, (countsBySlug.get(tag.slug) || 0) + 1);
+                }
+            }
+        }
+
+        return allTags
+            .filter(tag => (countsBySlug.get(tag.slug) || 0) > 0 || selectedTagSlugs.includes(tag.slug))
+            .map(tag => ({
+                ...tag,
+                visibleCount: countsBySlug.get(tag.slug) || 0,
+            }));
+    }, [allTags, sortedReminders, events, itemTagsMap, agendaFilter, selectedCalendarDate, selectedTagSlugs]);
+
     const handleShareAgenda = async () => {
         try {
             const dateStr = format(now, language === 'es' ? "EEEE, d 'de' MMMM" : 'EEEE, MMMM d', { locale });
@@ -1643,7 +1851,7 @@ export default function HomeScreen() {
 
             message += `----------------------------------------\n`;
             message += `${t('briefing.share_summary', { count: allSorted.length, completed: todayCompletedList.length })}\n`;
-            message += `Veyra`;
+            message += `Kuraly`;
 
             await Share.share({
                 title: `${t('briefing.share_title', { defaultValue: 'Agenda del día' })} - ${dateStr}`,
@@ -2079,8 +2287,65 @@ export default function HomeScreen() {
         );
     }, [colors, t, accent.primary, isDark, searchQuery, language]);
 
-    // ─── Render Section Block (Grouped Surface card with rows) ─────────────────
+    // ─── Render Section Block (Web-aligned Chronological Cards) ─────────────────
     const renderSectionBlock = ({ item: section }: { item: AgendaSection }) => {
+        const isTodaySection = section.key === 'today';
+        const renderPastToggle = () => {
+            if (!section.pastData || section.pastData.length === 0) return null;
+            return (
+                <View style={{ marginTop: 6 }}>
+                    <TouchableOpacity
+                        activeOpacity={0.7}
+                        onPress={() => {
+                            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                            setShowPastTodayEvents(prev => !prev);
+                        }}
+                        style={styles.pastEventsToggleRow}
+                    >
+                        <Clock size={12} color={colors.textMuted} />
+                        <Text style={[styles.pastEventsToggleText, { color: colors.textMuted }]}>
+                            {language === 'es'
+                                ? `${section.pastData.length} evento${section.pastData.length > 1 ? 's' : ''} finalizado${section.pastData.length > 1 ? 's' : ''} hoy`
+                                : `${section.pastData.length} finished event${section.pastData.length > 1 ? 's' : ''} today`}
+                        </Text>
+                        <ChevronDown
+                            size={13}
+                            color={colors.textMuted}
+                            style={{ transform: [{ rotate: showPastTodayEvents ? '180deg' : '0deg' }] }}
+                        />
+                    </TouchableOpacity>
+                    {showPastTodayEvents && (
+                        <View style={{ gap: 8, marginTop: 6 }}>
+                            {section.pastData.map((timelineItem, idx) => (
+                                <AgendaEventRow
+                                    key={`past-event-${timelineItem.event.id}-${timelineItem.time_ms}`}
+                                    event={timelineItem.event}
+                                    tags={itemTagsMap[timelineItem.event.id]}
+                                    itemTime={timelineItem.time_ms}
+                                    isLast={idx === section.pastData!.length - 1}
+                                    isPast={true}
+                                    isSelected={selectedEvents.includes(timelineItem.event.id)}
+                                    isSelectionMode={isSelectionMode}
+                                    now={now}
+                                    language={language}
+                                    isDark={isDark}
+                                    colors={colors}
+                                    accent={accent}
+                                    onPress={handlePressEvent}
+                                    onLongPress={handleLongPressEvent}
+                                    onOpenMenu={(ev, tMs) => setContextMenuTarget({ type: 'event', event: ev, itemTime: tMs })}
+                                    onPressNote={handlePressNote}
+                                    onEdit={handleEditEvent}
+                                    onDeleteDismiss={handleDeleteEventDismiss}
+                                    onRequestRecurringDelete={handleRequestRecurringDelete}
+                                />
+                            ))}
+                        </View>
+                    )}
+                </View>
+            );
+        };
+
         return (
             <Reanimated.View
                 key={section.key}
@@ -2088,52 +2353,57 @@ export default function HomeScreen() {
                 style={styles.agendaSectionBlock}
             >
                 {/* Section Header Row */}
-                <View style={styles.agendaSectionHeaderRow}>
-                    <Text
-                        style={[
-                            styles.agendaSectionTitle,
-                            {
-                                color: section.isOverdue
-                                    ? (isDark ? '#FB7185' : '#E11D48')
-                                    : colors.textSecondary,
-                            },
-                        ]}
-                    >
-                        {section.title}
-                    </Text>
-                    <View
-                        style={[
-                            styles.agendaSectionBadge,
-                            {
-                                backgroundColor: section.isOverdue
-                                    ? (isDark ? 'rgba(251, 113, 133, 0.16)' : 'rgba(225, 29, 72, 0.1)')
-                                    : (isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)'),
-                            },
-                        ]}
-                    >
+                {isTodaySection ? (
+                    <View style={styles.agendaTodayHeaderRow}>
+                        <Clock size={12} color={accent.primary as any} />
+                        <Text style={[styles.agendaTodayHeaderText, { color: accent.primary }]}>
+                            {language === 'es'
+                                ? `HOY · ${section.count} ${section.count === 1 ? 'ACTIVIDAD' : 'ACTIVIDADES'}`
+                                : `TODAY · ${section.count} ${section.count === 1 ? 'ACTIVITY' : 'ACTIVITIES'}`}
+                        </Text>
+                    </View>
+                ) : (
+                    <View style={styles.agendaDayHeaderRow}>
+                        <CalendarIcon
+                            size={12}
+                            color={(section.isOverdue ? '#FB7185' : accent.primary) as any}
+                        />
                         <Text
                             style={[
-                                styles.agendaSectionBadgeText,
+                                styles.agendaDayHeaderText,
                                 {
-                                    color: section.isOverdue
-                                        ? (isDark ? '#FB7185' : '#E11D48')
-                                        : colors.textMuted,
+                                    color: section.isOverdue ? '#FB7185' : colors.textSecondary,
                                 },
+                            ]}
+                            numberOfLines={1}
+                        >
+                            {section.isOverdue ? section.title.toUpperCase() : section.title}
+                        </Text>
+                        <View
+                            style={[
+                                styles.agendaDayHeaderDivider,
+                                { backgroundColor: colors.borderSubtle },
+                            ]}
+                        />
+                        <Text
+                            style={[
+                                styles.agendaDayHeaderCount,
+                                { color: section.isOverdue ? '#FB7185' : colors.textMuted },
                             ]}
                         >
                             {section.count}
                         </Text>
                     </View>
-                </View>
+                )}
 
-                {/* Unified Surface Card holding all items or clean cardless free-day view */}
+                {/* Individual cards with 8dp spacing or free-day view */}
                 {section.data.length === 0 ? (
                     <View style={styles.emptyDateCleanContainer}>
                         <View
                             style={[
                                 styles.emptyIconCircle,
                                 {
-                                    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.1)' : 'rgba(59, 130, 246, 0.07)',
+                                    backgroundColor: hexWithAlpha(accent.primary, 0.10),
                                 },
                             ]}
                         >
@@ -2172,31 +2442,20 @@ export default function HomeScreen() {
                                 style={[
                                     styles.emptyCleanPill,
                                     {
-                                        backgroundColor: isDark ? 'rgba(59, 130, 246, 0.12)' : 'rgba(59, 130, 246, 0.08)',
-                                        borderColor: isDark ? 'rgba(59, 130, 246, 0.22)' : 'rgba(59, 130, 246, 0.15)',
+                                        backgroundColor: hexWithAlpha(accent.primary, 0.10),
+                                        borderColor: hexWithAlpha(accent.primary, 0.22),
                                     },
                                 ]}
                             >
-                                <Plus size={12} color="#3B82F6" strokeWidth={2.5} />
-                                <Text style={[styles.emptyCleanPillText, { color: '#3B82F6' }]}>
+                                <Plus size={12} color={accent.primary as any} strokeWidth={2.5} />
+                                <Text style={[styles.emptyCleanPillText, { color: accent.primary }]}>
                                     {language === 'es' ? 'Evento' : 'Event'}
                                 </Text>
                             </TouchableOpacity>
                         </View>
                     </View>
                 ) : (
-                    <VeyraSurface
-                        level={1}
-                        radius="lg"
-                        style={[
-                            styles.agendaGroupedCard,
-                            {
-                                borderColor: section.isOverdue
-                                    ? (isDark ? 'rgba(251, 113, 133, 0.35)' : 'rgba(225, 29, 72, 0.25)')
-                                    : colors.borderSubtle,
-                            },
-                        ]}
-                    >
+                    <View style={styles.agendaCardsList}>
                         {section.data.map((timelineItem, idx) => {
                             if (timelineItem.type === 'event') {
                                 return (
@@ -2215,6 +2474,7 @@ export default function HomeScreen() {
                                         accent={accent}
                                         onPress={handlePressEvent}
                                         onLongPress={handleLongPressEvent}
+                                        onOpenMenu={(ev, tMs) => setContextMenuTarget({ type: 'event', event: ev, itemTime: tMs })}
                                         onPressNote={handlePressNote}
                                         onEdit={handleEditEvent}
                                         onDeleteDismiss={handleDeleteEventDismiss}
@@ -2222,129 +2482,44 @@ export default function HomeScreen() {
                                     />
                                 );
                             } else {
+                                const remNoteId = (timelineItem.item as any).note_id as string | undefined;
+                                const linkedNote = remNoteId ? notesById[remNoteId] || null : null;
+                                const linkedEvent = timelineItem.item.event_id ? eventsById[timelineItem.item.event_id] || null : null;
                                 return (
                                     <AgendaReminderRow
                                         key={`reminder-${timelineItem.item.id}`}
                                         item={timelineItem.item}
                                         tags={itemTagsMap[timelineItem.item.id]}
+                                        linkedNote={linkedNote}
+                                        linkedEvent={linkedEvent}
                                         isLast={idx === section.data.length - 1 && (!section.pastData || section.pastData.length === 0)}
                                         isSelected={selectedReminders.includes(timelineItem.item.id)}
                                         isSelectionMode={isSelectionMode}
                                         isSubtasksExpanded={!!expandedSubtaskCardIds[timelineItem.item.id]}
                                         language={language}
                                         isDark={isDark}
+                                        isAmoled={isAmoled}
                                         colors={colors}
                                         accent={accent}
                                         now={now}
                                         onPressRow={handlePressRow}
                                         onLongPressRow={handleLongPressRow}
+                                        onOpenMenu={(rem) => setContextMenuTarget({ type: 'reminder', item: rem })}
+                                        onPressNote={handlePressNote}
+                                        onPressEvent={(evId) => handlePressEvent(evId)}
                                         onToggleCardSubtasks={handleToggleCardSubtasks}
                                         onToggleSubtask={handleToggleSubtask}
                                         onCompleteDismiss={handleCompleteDismiss}
+                                        onUncomplete={(id) => markAsPending(id)}
                                         onDeleteDismiss={handleDeleteDismiss}
                                     />
                                 );
                             }
                         })}
-                        {section.pastData && section.pastData.length > 0 && (
-                            <View style={{ borderTopWidth: 1, borderTopColor: colors.borderSubtle }}>
-                                <TouchableOpacity
-                                    activeOpacity={0.7}
-                                    onPress={() => {
-                                        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                                        setShowPastTodayEvents(prev => !prev);
-                                    }}
-                                    style={styles.pastEventsToggleRow}
-                                >
-                                    <Clock size={13} color={colors.textMuted} />
-                                    <Text style={[styles.pastEventsToggleText, { color: colors.textMuted }]}>
-                                        {language === 'es'
-                                            ? `${section.pastData.length} evento${section.pastData.length > 1 ? 's' : ''} finalizado${section.pastData.length > 1 ? 's' : ''} hoy`
-                                            : `${section.pastData.length} finished event${section.pastData.length > 1 ? 's' : ''} today`}
-                                    </Text>
-                                    <ChevronDown
-                                        size={14}
-                                        color={colors.textMuted}
-                                        style={{ transform: [{ rotate: showPastTodayEvents ? '180deg' : '0deg' }] }}
-                                    />
-                                </TouchableOpacity>
-                                {showPastTodayEvents && section.pastData.map((timelineItem, idx) => (
-                                    <AgendaEventRow
-                                        key={`past-event-${timelineItem.event.id}-${timelineItem.time_ms}`}
-                                        event={timelineItem.event}
-                                        tags={itemTagsMap[timelineItem.event.id]}
-                                        itemTime={timelineItem.time_ms}
-                                        isLast={idx === section.pastData!.length - 1}
-                                        isPast={true}
-                                        isSelected={selectedEvents.includes(timelineItem.event.id)}
-                                        isSelectionMode={isSelectionMode}
-                                        now={now}
-                                        language={language}
-                                        isDark={isDark}
-                                        colors={colors}
-                                        accent={accent}
-                                        onPress={handlePressEvent}
-                                        onLongPress={handleLongPressEvent}
-                                        onPressNote={handlePressNote}
-                                        onEdit={handleEditEvent}
-                                        onDeleteDismiss={handleDeleteEventDismiss}
-                                        onRequestRecurringDelete={handleRequestRecurringDelete}
-                                    />
-                                ))}
-                            </View>
-                        )}
-                    </VeyraSurface>
+                        {renderPastToggle()}
+                    </View>
                 )}
-                {section.data.length === 0 && section.pastData && section.pastData.length > 0 && (
-                    <VeyraSurface
-                        level={1}
-                        radius="lg"
-                        style={[styles.agendaGroupedCard, { borderColor: colors.borderSubtle, marginTop: 10 }]}
-                    >
-                        <TouchableOpacity
-                            activeOpacity={0.7}
-                            onPress={() => {
-                                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                                setShowPastTodayEvents(prev => !prev);
-                            }}
-                            style={styles.pastEventsToggleRow}
-                        >
-                            <Clock size={13} color={colors.textMuted} />
-                            <Text style={[styles.pastEventsToggleText, { color: colors.textMuted }]}>
-                                {language === 'es'
-                                    ? `${section.pastData.length} evento${section.pastData.length > 1 ? 's' : ''} finalizado${section.pastData.length > 1 ? 's' : ''} hoy`
-                                    : `${section.pastData.length} finished event${section.pastData.length > 1 ? 's' : ''} today`}
-                            </Text>
-                            <ChevronDown
-                                size={14}
-                                color={colors.textMuted}
-                                style={{ transform: [{ rotate: showPastTodayEvents ? '180deg' : '0deg' }] }}
-                            />
-                        </TouchableOpacity>
-                        {showPastTodayEvents && section.pastData.map((timelineItem, idx) => (
-                            <AgendaEventRow
-                                key={`past-event-${timelineItem.event.id}-${timelineItem.time_ms}`}
-                                event={timelineItem.event}
-                                itemTime={timelineItem.time_ms}
-                                isLast={idx === section.pastData!.length - 1}
-                                isPast={true}
-                                isSelected={selectedEvents.includes(timelineItem.event.id)}
-                                isSelectionMode={isSelectionMode}
-                                now={now}
-                                language={language}
-                                isDark={isDark}
-                                colors={colors}
-                                accent={accent}
-                                onPress={handlePressEvent}
-                                onLongPress={handleLongPressEvent}
-                                onPressNote={handlePressNote}
-                                onEdit={handleEditEvent}
-                                onDeleteDismiss={handleDeleteEventDismiss}
-                                onRequestRecurringDelete={handleRequestRecurringDelete}
-                            />
-                        ))}
-                    </VeyraSurface>
-                )}
+                {section.data.length === 0 && renderPastToggle()}
             </Reanimated.View>
         );
     };
@@ -2400,193 +2575,78 @@ export default function HomeScreen() {
                         />
                     )}
 
-                    {/* ─── Agenda Filter Pills (Matching Notes screen chips) ─── */}
+                    {/* ─── Selector segmentado superior (Todo / Tareas / Eventos) ─── */}
                     {!isSelectionMode && (
                         <View style={styles.filterPillsContainer}>
-                            <ScrollView
-                                horizontal
-                                showsHorizontalScrollIndicator={false}
-                                contentContainerStyle={styles.filterPillsScrollContent}
+                            <View
+                                style={[
+                                    styles.segmentedContainer,
+                                    {
+                                        backgroundColor: isAmoled ? colors.surface : colors.surfaceElevated,
+                                        borderColor: colors.borderSubtle,
+                                    },
+                                ]}
                             >
-                                {/* 1. TODO */}
-                                <TouchableOpacity
-                                    activeOpacity={0.7}
-                                    onPress={() => handleSelectAgendaFilter('all')}
-                                    style={[
-                                        styles.agendaChip,
-                                        {
-                                            backgroundColor: agendaFilter === 'all'
-                                                ? (isDark ? '#262933' : '#E2E8F0')
-                                                : (isDark ? (colors.bg === '#000000' ? colors.surfaceCard : '#1C1F26') : '#FFFFFF'),
-                                            borderColor: agendaFilter === 'all' ? accent.primary : colors.borderSubtle,
-                                        },
-                                    ]}
-                                >
-                                    <Layers
-                                        size={13}
-                                        color={(agendaFilter === 'all' ? accent.primary : colors.textMuted) as any}
-                                    />
-                                    <Text
-                                        style={[
-                                            styles.agendaChipText,
-                                            {
-                                                color: agendaFilter === 'all' ? colors.textPrimary : colors.textSecondary,
-                                                fontWeight: agendaFilter === 'all' ? '700' : '500',
-                                            },
-                                        ]}
-                                    >
-                                        {language === 'es' ? 'Todo' : 'All'}
-                                    </Text>
-                                    <Text
-                                        style={[
-                                            styles.agendaChipBadge,
-                                            {
-                                                backgroundColor: agendaFilter === 'all'
-                                                    ? (isDark ? (colors.bg === '#000000' ? colors.surfaceCard : '#1C1F26') : '#FFFFFF')
-                                                    : (isDark ? '#262933' : '#F1F5F9'),
-                                                color: agendaFilter === 'all' ? accent.primary : colors.textMuted,
-                                            },
-                                        ]}
-                                    >
-                                        {allFilterCount}
-                                    </Text>
-                                </TouchableOpacity>
-
-                                {/* 2. TAREAS */}
-                                <TouchableOpacity
-                                    activeOpacity={0.7}
-                                    onPress={() => handleSelectAgendaFilter('reminders')}
-                                    style={[
-                                        styles.agendaChip,
-                                        {
-                                            backgroundColor: agendaFilter === 'reminders'
-                                                ? (isDark ? '#262933' : '#E2E8F0')
-                                                : (isDark ? (colors.bg === '#000000' ? colors.surfaceCard : '#1C1F26') : '#FFFFFF'),
-                                            borderColor: agendaFilter === 'reminders' ? accent.primary : colors.borderSubtle,
-                                        },
-                                    ]}
-                                >
-                                    <CheckSquare
-                                        size={13}
-                                        color={(agendaFilter === 'reminders' ? accent.primary : colors.textMuted) as any}
-                                    />
-                                    <Text
-                                        style={[
-                                            styles.agendaChipText,
-                                            {
-                                                color: agendaFilter === 'reminders' ? colors.textPrimary : colors.textSecondary,
-                                                fontWeight: agendaFilter === 'reminders' ? '700' : '500',
-                                            },
-                                        ]}
-                                    >
-                                        {language === 'es' ? 'Tareas' : 'Tasks'}
-                                    </Text>
-                                    <Text
-                                        style={[
-                                            styles.agendaChipBadge,
-                                            {
-                                                backgroundColor: agendaFilter === 'reminders'
-                                                    ? (isDark ? (colors.bg === '#000000' ? colors.surfaceCard : '#1C1F26') : '#FFFFFF')
-                                                    : (isDark ? '#262933' : '#F1F5F9'),
-                                                color: agendaFilter === 'reminders' ? accent.primary : colors.textMuted,
-                                            },
-                                        ]}
-                                    >
-                                        {tasksFilterCount}
-                                    </Text>
-                                </TouchableOpacity>
-
-                                {/* 3. EVENTOS */}
-                                <TouchableOpacity
-                                    activeOpacity={0.7}
-                                    onPress={() => handleSelectAgendaFilter('events')}
-                                    style={[
-                                        styles.agendaChip,
-                                        {
-                                            backgroundColor: agendaFilter === 'events'
-                                                ? (isDark ? '#1E293B' : '#DBEAFE')
-                                                : (isDark ? (colors.bg === '#000000' ? colors.surfaceCard : '#1C1F26') : '#FFFFFF'),
-                                            borderColor: agendaFilter === 'events' ? '#3B82F6' : colors.borderSubtle,
-                                        },
-                                    ]}
-                                >
-                                    <CalendarIcon
-                                        size={13}
-                                        color={(agendaFilter === 'events' ? '#3B82F6' : colors.textMuted) as any}
-                                    />
-                                    <Text
-                                        style={[
-                                            styles.agendaChipText,
-                                            {
-                                                color: agendaFilter === 'events' ? colors.textPrimary : colors.textSecondary,
-                                                fontWeight: agendaFilter === 'events' ? '700' : '500',
-                                            },
-                                        ]}
-                                    >
-                                        {language === 'es' ? 'Eventos' : 'Events'}
-                                    </Text>
-                                    <Text
-                                        style={[
-                                            styles.agendaChipBadge,
-                                            {
-                                                backgroundColor: agendaFilter === 'events'
-                                                    ? (isDark ? '#0F172A' : '#FFFFFF')
-                                                    : (isDark ? '#262933' : '#F1F5F9'),
-                                                color: agendaFilter === 'events' ? '#3B82F6' : colors.textMuted,
-                                            },
-                                        ]}
-                                    >
-                                        {eventsFilterCount}
-                                    </Text>
-                                </TouchableOpacity>
-
-                                {/* 4. CUMPLEAÑOS */}
-                                <TouchableOpacity
-                                    activeOpacity={0.7}
-                                    onPress={() => handleSelectAgendaFilter('birthdays')}
-                                    style={[
-                                        styles.agendaChip,
-                                        {
-                                            backgroundColor: agendaFilter === 'birthdays'
-                                                ? (isDark ? '#3B1828' : '#FCE7F3')
-                                                : (isDark ? (colors.bg === '#000000' ? colors.surfaceCard : '#1C1F26') : '#FFFFFF'),
-                                            borderColor: agendaFilter === 'birthdays' ? '#EC4899' : colors.borderSubtle,
-                                        },
-                                    ]}
-                                >
-                                    <Sparkles
-                                        size={13}
-                                        color={(agendaFilter === 'birthdays' ? '#EC4899' : colors.textMuted) as any}
-                                    />
-                                    <Text
-                                        style={[
-                                            styles.agendaChipText,
-                                            {
-                                                color: agendaFilter === 'birthdays' ? colors.textPrimary : colors.textSecondary,
-                                                fontWeight: agendaFilter === 'birthdays' ? '700' : '500',
-                                            },
-                                        ]}
-                                    >
-                                        {language === 'es' ? 'Cumpleaños' : 'Birthdays'}
-                                    </Text>
-                                    <Text
-                                        style={[
-                                            styles.agendaChipBadge,
-                                            {
-                                                backgroundColor: agendaFilter === 'birthdays'
-                                                    ? (isDark ? '#1F0B18' : '#FFFFFF')
-                                                    : (isDark ? '#262933' : '#F1F5F9'),
-                                                color: agendaFilter === 'birthdays' ? '#EC4899' : colors.textMuted,
-                                            },
-                                        ]}
-                                    >
-                                        {birthdaysFilterCount}
-                                    </Text>
-                                </TouchableOpacity>
-                            </ScrollView>
+                                {([
+                                    {
+                                        key: 'all' as const,
+                                        label: `${language === 'es' ? 'Todo' : 'All'} (${allFilterCount})`,
+                                        Icon: Layers,
+                                    },
+                                    {
+                                        key: 'reminders' as const,
+                                        label: `${language === 'es' ? 'Tareas' : 'Tasks'} (${tasksFilterCount})`,
+                                        Icon: CheckSquare,
+                                    },
+                                    {
+                                        key: 'events' as const,
+                                        label: `${language === 'es' ? 'Eventos' : 'Events'} (${eventsFilterCount})`,
+                                        Icon: CalendarIcon,
+                                    },
+                                ]).map(tab => {
+                                    const isActive = agendaFilter === tab.key || (tab.key === 'all' && agendaFilter === 'birthdays');
+                                    const TabIcon = tab.Icon;
+                                    return (
+                                        <TouchableOpacity
+                                            key={tab.key}
+                                            activeOpacity={0.75}
+                                            onPress={() => handleSelectAgendaFilter(tab.key)}
+                                            style={[
+                                                styles.segmentedTab,
+                                                isActive
+                                                    ? {
+                                                          backgroundColor: hexWithAlpha(accent.primary, 0.20),
+                                                          borderColor: hexWithAlpha(accent.primary, 0.30),
+                                                      }
+                                                    : {
+                                                          backgroundColor: 'transparent',
+                                                          borderColor: 'transparent',
+                                                      },
+                                            ]}
+                                        >
+                                            <TabIcon
+                                                size={12}
+                                                color={(isActive ? accent.primary : colors.textMuted) as any}
+                                            />
+                                            <Text
+                                                style={[
+                                                    styles.segmentedTabText,
+                                                    {
+                                                        color: isActive ? accent.primary : colors.textSecondary,
+                                                        fontWeight: isActive ? '600' : '500',
+                                                    },
+                                                ]}
+                                                numberOfLines={1}
+                                            >
+                                                {tab.label}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
+                            </View>
 
                             {/* Tag Filter Chips Bar */}
-                            {allTags.length > 0 && (
+                            {visibleTags.length > 0 && (
                                 <View style={styles.tagFilterBarContainer}>
                                     <ScrollView
                                         horizontal
@@ -2611,7 +2671,7 @@ export default function HomeScreen() {
                                                 </Text>
                                             </TouchableOpacity>
                                         )}
-                                        {allTags.map(tag => {
+                                        {visibleTags.map(tag => {
                                             const isSelected = selectedTagSlugs.includes(tag.slug);
                                             return (
                                                 <TouchableOpacity
@@ -2643,7 +2703,7 @@ export default function HomeScreen() {
                                                     >
                                                         #{tag.name}
                                                     </Text>
-                                                    {tag.item_count ? (
+                                                    {tag.visibleCount > 0 ? (
                                                         <Text
                                                             style={[
                                                                 styles.tagFilterBadge,
@@ -2655,7 +2715,7 @@ export default function HomeScreen() {
                                                                 }
                                                             ]}
                                                         >
-                                                            {tag.item_count}
+                                                            {tag.visibleCount}
                                                         </Text>
                                                     ) : null}
                                                 </TouchableOpacity>
@@ -2680,12 +2740,79 @@ export default function HomeScreen() {
                             contentContainerStyle={{
                                 paddingBottom: insets.bottom + (isSelectionMode ? 130 : 90),
                                 paddingTop: 8,
-                                paddingHorizontal: 20,
+                                paddingHorizontal: 12,
                             }}
                         >
                             {listData.sections.length === 0
                                 ? listEmptyElement
                                 : listData.sections.map((section) => renderSectionBlock({ item: section }))}
+
+                            {/* Sección colapsable de Completados al final */}
+                            {agendaFilter !== 'events' && completedRemindersList.length > 0 && (
+                                <View style={[styles.completedSectionWrap, { borderTopColor: colors.borderSubtle }]}>
+                                    <TouchableOpacity
+                                        activeOpacity={0.75}
+                                        onPress={() => {
+                                            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                                            setShowCompletedSection(prev => !prev);
+                                        }}
+                                        style={styles.completedToggleBtn}
+                                    >
+                                        <View style={styles.completedToggleLeft}>
+                                            <CheckCircle2 size={14} color="#34D399" />
+                                            <Text style={[styles.completedToggleText, { color: colors.textSecondary }]}>
+                                                {language === 'es'
+                                                    ? `Completados (${completedRemindersList.length})`
+                                                    : `Completed (${completedRemindersList.length})`}
+                                            </Text>
+                                        </View>
+                                        <ChevronDown
+                                            size={14}
+                                            color={colors.textMuted as any}
+                                            style={{ transform: [{ rotate: showCompletedSection ? '180deg' : '0deg' }] }}
+                                        />
+                                    </TouchableOpacity>
+
+                                    {showCompletedSection && (
+                                        <View style={styles.completedListWrap}>
+                                            {completedRemindersList.map((rem, idx) => {
+                                                const remNoteId = (rem as any).note_id as string | undefined;
+                                                const linkedNote = remNoteId ? notesById[remNoteId] || null : null;
+                                                const linkedEvent = rem.event_id ? eventsById[rem.event_id] || null : null;
+                                                return (
+                                                    <AgendaReminderRow
+                                                        key={`completed-${rem.id}`}
+                                                        item={rem}
+                                                        tags={itemTagsMap[rem.id]}
+                                                        linkedNote={linkedNote}
+                                                        linkedEvent={linkedEvent}
+                                                        isLast={idx === completedRemindersList.length - 1}
+                                                        isSelected={selectedReminders.includes(rem.id)}
+                                                        isSelectionMode={isSelectionMode}
+                                                        isSubtasksExpanded={!!expandedSubtaskCardIds[rem.id]}
+                                                        language={language}
+                                                        isDark={isDark}
+                                                        isAmoled={isAmoled}
+                                                        colors={colors}
+                                                        accent={accent}
+                                                        now={now}
+                                                        onPressRow={handlePressRow}
+                                                        onLongPressRow={handleLongPressRow}
+                                                        onOpenMenu={(item) => setContextMenuTarget({ type: 'reminder', item })}
+                                                        onPressNote={handlePressNote}
+                                                        onPressEvent={(evId) => handlePressEvent(evId)}
+                                                        onToggleCardSubtasks={handleToggleCardSubtasks}
+                                                        onToggleSubtask={handleToggleSubtask}
+                                                        onCompleteDismiss={handleCompleteDismiss}
+                                                        onUncomplete={(id) => markAsPending(id)}
+                                                        onDeleteDismiss={handleDeleteDismiss}
+                                                    />
+                                                );
+                                            })}
+                                        </View>
+                                    )}
+                                </View>
+                            )}
                         </ScrollView>
                     </Animated.View>
                 </Reanimated.View>
@@ -2751,6 +2878,142 @@ export default function HomeScreen() {
                             size="md"
                             label={t('common.cancel', { defaultValue: 'Cancelar' })}
                             onPress={() => setIsSnoozeModalVisible(false)}
+                        />
+                    </VeyraSurface>
+                </View>
+            )}
+
+            {/* Menú contextual para Recordatorio / Evento (Posponer, Unirse, Eliminar) */}
+            {contextMenuTarget && (
+                <View style={[StyleSheet.absoluteFill, styles.modalOverlay]}>
+                    <TouchableOpacity
+                        style={[StyleSheet.absoluteFill, { backgroundColor: colors.glassBackdrop }]}
+                        activeOpacity={1}
+                        onPress={() => setContextMenuTarget(null)}
+                    />
+                    <VeyraSurface level={2} radius="lg" style={styles.bulkDeleteCard}>
+                        {contextMenuTarget.type === 'reminder' ? (
+                            <>
+                                <Text style={[styles.bulkDeleteTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+                                    {contextMenuTarget.item.title}
+                                </Text>
+                                <Text style={[styles.bulkDeleteSubtitle, { color: colors.textSecondary }]}>
+                                    {language === 'es' ? 'Acciones rápidas del recordatorio' : 'Quick reminder actions'}
+                                </Text>
+                                <View style={{ gap: 8, width: '100%', marginBottom: 12 }}>
+                                    {[
+                                        { mins: 15, label: language === 'es' ? 'Posponer +15 min' : 'Snooze +15 min' },
+                                        { mins: 60, label: language === 'es' ? 'Posponer +1 hora' : 'Snooze +1 hour' },
+                                        { mins: 180, label: language === 'es' ? 'Posponer +3 horas' : 'Snooze +3 hours' },
+                                        { mins: 1440, label: language === 'es' ? 'Mañana (+24h)' : 'Tomorrow (+24h)' },
+                                    ].map(opt => (
+                                        <VeyraButton
+                                            key={opt.mins}
+                                            variant="secondary"
+                                            size="md"
+                                            label={opt.label}
+                                            iconLeft={<Clock size={15} color={accent.primary} />}
+                                            onPress={async () => {
+                                                const id = contextMenuTarget.item.id;
+                                                setContextMenuTarget(null);
+                                                await snoozeReminder(id, opt.mins);
+                                            }}
+                                        />
+                                    ))}
+                                    <VeyraButton
+                                        variant="danger"
+                                        size="md"
+                                        label={language === 'es' ? 'Eliminar recordatorio' : 'Delete reminder'}
+                                        iconLeft={<Trash2 size={15} color="#FFFFFF" />}
+                                        onPress={() => {
+                                            const target = contextMenuTarget.item;
+                                            setContextMenuTarget(null);
+                                            Alert.alert(
+                                                language === 'es' ? 'Eliminar recordatorio' : 'Delete reminder',
+                                                language === 'es' ? `¿Eliminar "${target.title}"?` : `Delete "${target.title}"?`,
+                                                [
+                                                    { text: language === 'es' ? 'Cancelar' : 'Cancel', style: 'cancel' },
+                                                    { text: language === 'es' ? 'Eliminar' : 'Delete', style: 'destructive', onPress: () => deleteReminder(target.id) },
+                                                ]
+                                            );
+                                        }}
+                                    />
+                                </View>
+                            </>
+                        ) : (
+                            <>
+                                <Text style={[styles.bulkDeleteTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+                                    {contextMenuTarget.event.title}
+                                </Text>
+                                <Text style={[styles.bulkDeleteSubtitle, { color: colors.textSecondary }]}>
+                                    {language === 'es' ? 'Acciones del evento' : 'Event actions'}
+                                </Text>
+                                <View style={{ gap: 8, width: '100%', marginBottom: 12 }}>
+                                    {(() => {
+                                        const meetingUrl = extractEventMeetingUrl(contextMenuTarget.event.location);
+                                        if (!meetingUrl) return null;
+                                        return (
+                                            <VeyraButton
+                                                variant="primary"
+                                                size="md"
+                                                label={language === 'es' ? 'Unirse a reunión' : 'Join meeting'}
+                                                iconLeft={<ExternalLink size={15} color="#FFFFFF" />}
+                                                onPress={() => {
+                                                    setContextMenuTarget(null);
+                                                    Linking.openURL(meetingUrl).catch(() => {});
+                                                }}
+                                            />
+                                        );
+                                    })()}
+                                    {(!contextMenuTarget.event.repeat_rule || contextMenuTarget.event.repeat_rule === 'null') && (
+                                        <VeyraButton
+                                            variant="secondary"
+                                            size="md"
+                                            label={language === 'es' ? 'Posponer +24h' : 'Snooze +24h'}
+                                            iconLeft={<Clock size={15} color={accent.primary} />}
+                                            onPress={async () => {
+                                                const ev = contextMenuTarget.event;
+                                                setContextMenuTarget(null);
+                                                const dayMs = 24 * 60 * 60 * 1000;
+                                                await updateEvent(ev.id, {
+                                                    start_time_ms: ev.start_time_ms + dayMs,
+                                                    end_time_ms: ev.end_time_ms + dayMs,
+                                                });
+                                            }}
+                                        />
+                                    )}
+                                    <VeyraButton
+                                        variant="danger"
+                                        size="md"
+                                        label={language === 'es' ? 'Eliminar evento' : 'Delete event'}
+                                        iconLeft={<Trash2 size={15} color="#FFFFFF" />}
+                                        onPress={() => {
+                                            const ev = contextMenuTarget.event;
+                                            const tMs = contextMenuTarget.itemTime;
+                                            setContextMenuTarget(null);
+                                            const isRec = Boolean(ev.repeat_rule && ev.repeat_rule !== 'null');
+                                            if (isRec) {
+                                                setRecurringDeleteTarget({ event: ev, itemTime: tMs });
+                                            } else {
+                                                Alert.alert(
+                                                    language === 'es' ? 'Eliminar evento' : 'Delete event',
+                                                    language === 'es' ? `¿Eliminar "${ev.title}"?` : `Delete "${ev.title}"?`,
+                                                    [
+                                                        { text: language === 'es' ? 'Cancelar' : 'Cancel', style: 'cancel' },
+                                                        { text: language === 'es' ? 'Eliminar' : 'Delete', style: 'destructive', onPress: () => deleteEvent(ev.id) },
+                                                    ]
+                                                );
+                                            }
+                                        }}
+                                    />
+                                </View>
+                            </>
+                        )}
+                        <VeyraButton
+                            variant="ghost"
+                            size="md"
+                            label={t('common.cancel', { defaultValue: 'Cancelar' })}
+                            onPress={() => setContextMenuTarget(null)}
                         />
                     </VeyraSurface>
                 </View>
@@ -4008,5 +4271,246 @@ const styles = StyleSheet.create({
     itemTagChipMoreText: {
         fontSize: 9.5,
         fontWeight: '600',
+    },
+    // ─── Web-aligned Agenda & Cards Styles ───
+    segmentedContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        padding: 2,
+        borderRadius: 8,
+        borderWidth: 1,
+        marginHorizontal: 12,
+        gap: 2,
+    },
+    segmentedTab: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 5,
+        paddingVertical: 6,
+        paddingHorizontal: 6,
+        borderRadius: 6,
+        borderWidth: 1,
+    },
+    segmentedTabText: {
+        fontSize: 11,
+    },
+    agendaTodayHeaderRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        marginBottom: 8,
+        paddingHorizontal: 2,
+    },
+    agendaTodayHeaderText: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 0.8,
+        textTransform: 'uppercase',
+    },
+    agendaDayHeaderRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        marginBottom: 8,
+        paddingHorizontal: 2,
+    },
+    agendaDayHeaderText: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 0.6,
+        textTransform: 'uppercase',
+    },
+    agendaDayHeaderDivider: {
+        flex: 1,
+        height: 1,
+        opacity: 0.6,
+    },
+    agendaDayHeaderCount: {
+        fontSize: 10,
+        fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+        fontWeight: '600',
+    },
+    agendaCardsList: {
+        gap: 8,
+    },
+    reminderCardSurface: {
+        borderRadius: 8,
+        borderWidth: 1,
+        paddingVertical: 8,
+        paddingHorizontal: 10,
+    },
+    reminderCardCol: {
+        gap: 6,
+    },
+    reminderCardRow1: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    reminderCheckboxCircle: {
+        width: 16,
+        height: 16,
+        borderRadius: 8,
+        borderWidth: 1.5,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    reminderCardTitle: {
+        fontSize: 12.5,
+        fontWeight: '600',
+        flex: 1,
+        letterSpacing: -0.1,
+    },
+    altaBadge: {
+        backgroundColor: 'rgba(251, 113, 133, 0.15)',
+        borderColor: 'rgba(251, 113, 133, 0.25)',
+        borderWidth: 1,
+        paddingHorizontal: 4,
+        paddingVertical: 1,
+        borderRadius: 4,
+    },
+    altaBadgeText: {
+        color: '#FB7185',
+        fontSize: 8,
+        fontWeight: '800',
+        letterSpacing: 0.3,
+    },
+    sharedOwnerWrap: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 3,
+        maxWidth: 85,
+    },
+    sharedOwnerText: {
+        fontSize: 9.5,
+        fontWeight: '500',
+        flexShrink: 1,
+    },
+    cardMoreBtn: {
+        padding: 2,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    reminderCardRow2: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        paddingLeft: 24,
+    },
+    reminderMonoTime: {
+        fontSize: 10.5,
+        fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+        fontWeight: '500',
+    },
+    reminderStatusText: {
+        fontSize: 9.5,
+        fontWeight: '500',
+        flexShrink: 1,
+    },
+    reminderChipsWrap: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 6,
+        paddingLeft: 24,
+    },
+    webMetaChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderRadius: 4,
+        borderWidth: 1,
+    },
+    webMetaChipText: {
+        fontSize: 9.5,
+        fontWeight: '500',
+    },
+    linkedEventDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 3,
+    },
+    eventCardSurface: {
+        borderRadius: 8,
+        borderWidth: 1,
+        paddingVertical: 8,
+        paddingHorizontal: 10,
+    },
+    eventCardTouchable: {
+        flexDirection: 'row',
+        alignItems: 'stretch',
+    },
+    eventCardLeftBar: {
+        width: 3,
+        borderRadius: 999,
+        marginRight: 10,
+    },
+    eventCardCol: {
+        flex: 1,
+        gap: 4,
+    },
+    eventCardRow1: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+    },
+    eventCardIconBox: {
+        width: 20,
+        height: 20,
+        borderRadius: 5,
+        borderWidth: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    eventCardTitle: {
+        fontSize: 12.5,
+        fontWeight: '700',
+        flex: 1,
+        letterSpacing: -0.15,
+    },
+    eventCardRow2: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+    },
+    eventCardMetaText: {
+        fontSize: 11,
+        fontWeight: '400',
+        flex: 1,
+    },
+    eventCardNoteBtn: {
+        padding: 2,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    completedSectionWrap: {
+        borderTopWidth: 1,
+        marginTop: 8,
+        paddingTop: 10,
+    },
+    completedToggleBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingVertical: 6,
+        paddingHorizontal: 4,
+    },
+    completedToggleLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+    },
+    completedToggleText: {
+        fontSize: 11,
+        fontWeight: '600',
+    },
+    completedListWrap: {
+        gap: 8,
+        marginTop: 8,
     },
 });

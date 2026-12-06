@@ -148,7 +148,7 @@ export const GoogleDriveIntegrationsCard: React.FC = () => {
           <View style={{ flex: 1 }}>
             <Text style={[styles.title, { color: colors.textPrimary }]}>Google Drive</Text>
             <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-              Inicia sesión en Veyra para conectar tu almacenamiento externo de Google Drive.
+              Inicia sesión en Kuraly para conectar tu almacenamiento externo de Google Drive.
             </Text>
           </View>
         </View>
@@ -206,7 +206,7 @@ export const GoogleDriveIntegrationsCard: React.FC = () => {
           <Text style={[styles.subtitle, { color: colors.textMuted }]}>
             {isConnected || needsReauth
               ? integration?.google_email || 'Cuenta de Google autorizada'
-              : 'Adjunta archivos por referencia con permiso mínimo drive.file sin usar cuota de Veyra.'}
+              : 'Adjunta archivos por referencia con permiso mínimo drive.file sin usar cuota de Kuraly.'}
           </Text>
         </View>
 

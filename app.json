@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Veyra",
+    "name": "Kuraly",
     "slug": "AppRecordatorio",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -51,7 +51,14 @@
               "pathPrefix": "/join"
             },
             {
-              "scheme": "veyra",
+              "scheme": "kuraly",
+              "host": "*"
+            },
+            {
+              "scheme": [
+      "kuraly",
+      "veyra"
+    ],
               "host": "*"
             }
           ],
@@ -117,7 +124,10 @@
       "expo-secure-store",
       "./plugins/withAndroidSecurity"
     ],
-    "scheme": "veyra",
+    "scheme": [
+      "kuraly",
+      "veyra"
+    ],
     "extra": {
       "router": {},
       "eas": {

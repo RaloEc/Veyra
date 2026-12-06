@@ -1,7 +1,13 @@
 import { useStore } from '../store/useStore';
 import { useResolvedTheme } from './useResolvedTheme';
 
-export type AccentTheme = 'purple' | 'blue' | 'red' | 'green' | 'amber' | 'pink';
+export type AccentTheme = 'teal' | 'blue' | 'purple' | 'red' | 'green' | 'amber' | 'pink';
+
+export const VALID_ACCENT_THEMES: readonly AccentTheme[] = ['teal', 'blue', 'purple', 'red', 'green', 'amber', 'pink'];
+
+export function isValidAccentTheme(value: unknown): value is AccentTheme {
+    return typeof value === 'string' && VALID_ACCENT_THEMES.includes(value as AccentTheme);
+}
 
 export interface AccentPalette {
     primary: string;       // Color principal del acento
@@ -10,6 +16,10 @@ export interface AccentPalette {
 }
 
 const ACCENT_PALETTES: Record<AccentTheme, { light: AccentPalette; dark: AccentPalette }> = {
+    teal: {
+        light: { primary: '#0D9488', primaryMuted: '#5EEAD4', primaryBg: 'rgba(13, 148, 136, 0.08)' },
+        dark: { primary: '#2DD4BF', primaryMuted: '#0F766E', primaryBg: 'rgba(45, 212, 191, 0.12)' },
+    },
     purple: {
         light: { primary: '#8B5CF6', primaryMuted: '#C4B5FD', primaryBg: 'rgba(139, 92, 246, 0.08)' },
         dark: { primary: '#A78BFA', primaryMuted: '#7C3AED', primaryBg: 'rgba(167, 139, 250, 0.12)' },
@@ -37,6 +47,7 @@ const ACCENT_PALETTES: Record<AccentTheme, { light: AccentPalette; dark: AccentP
 };
 
 export const ACCENT_OPTIONS: { key: AccentTheme; lightColor: string; darkColor: string }[] = [
+    { key: 'teal', lightColor: '#0D9488', darkColor: '#2DD4BF' },
     { key: 'blue', lightColor: '#3B82F6', darkColor: '#60A5FA' },
     { key: 'purple', lightColor: '#8B5CF6', darkColor: '#A78BFA' },
     { key: 'red', lightColor: '#E11D48', darkColor: '#FB7185' },
@@ -46,13 +57,13 @@ export const ACCENT_OPTIONS: { key: AccentTheme; lightColor: string; darkColor: 
 ];
 
 export function getAccentPalette(accentTheme: AccentTheme, mode: 'light' | 'dark'): AccentPalette {
-    return ACCENT_PALETTES[accentTheme]?.[mode] ?? ACCENT_PALETTES.blue[mode];
+    return ACCENT_PALETTES[accentTheme]?.[mode] ?? ACCENT_PALETTES.teal[mode];
 }
 
 export function useAccentColor(): AccentPalette & { accent: string } {
     const { resolvedTheme, isAmoled } = useResolvedTheme();
     const accentTheme = useStore(state => state.accentTheme);
-    const palette = getAccentPalette(accentTheme || 'blue', resolvedTheme);
+    const palette = getAccentPalette(accentTheme || 'teal', resolvedTheme);
 
     // En AMOLED (sobre negro puro #000000), un fondo al 12% puede ser muy tenue.
     // Usamos ~16% únicamente cuando isAmoled, sin tocar los valores de accentColors.ts para dark normal.

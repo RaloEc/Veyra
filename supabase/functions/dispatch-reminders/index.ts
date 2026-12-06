@@ -15,6 +15,13 @@ const VAPID_PUBLIC_KEY = Deno.env.get('VAPID_PUBLIC_KEY');
 const VAPID_PRIVATE_KEY = Deno.env.get('VAPID_PRIVATE_KEY');
 const ACTION_TOKEN_HMAC_SECRET = Deno.env.get('ACTION_TOKEN_HMAC_SECRET');
 const VAPID_SUBJECT = Deno.env.get('VAPID_SUBJECT') || 'mailto:admin@veyra.app';
+const MEDICAL_ESCALATION_DELAY_MS = 3 * 60 * 1000;
+const MEDICAL_HASHTAG_REGEX = /#(medicina|medicamento|medicamentos|salud)\b/i;
+
+function isMedicalReminder(title?: string | null, description?: string | null): boolean {
+  const plainDesc = (description || '').replace(/<[^>]*>/g, ' ');
+  return MEDICAL_HASHTAG_REGEX.test(`${title || ''} ${plainDesc}`);
+}
 
 if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
   throw new Error('[dispatch-reminders] VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY secret not configured');
@@ -31,6 +38,7 @@ interface UserPushSettings {
   quietHoursEnd: string;
   defaultLeadMinutes: number;
   timezone: string;
+  displayName: string;
 }
 
 async function signActionToken(reminderId: string, expMs: number, secret: string): Promise<string> {
@@ -113,17 +121,29 @@ serve(async (req: Request) => {
         quietHoursEnd: '07:00',
         defaultLeadMinutes: 0,
         timezone: 'UTC',
+        displayName: '',
       };
 
       try {
         const { data } = await supabase.auth.admin.getUserById(userId);
-        const raw = data?.user?.user_metadata?.settings || {};
+        const meta = data?.user?.user_metadata || {};
+        const raw = meta.settings || {};
+        const rawName =
+          meta.full_name ||
+          meta.name ||
+          raw.userName ||
+          (data?.user?.email ? data.user.email.split('@')[0] : '');
+        const cleanName = typeof rawName === 'string' ? rawName.trim() : '';
+        const displayName = cleanName
+          ? cleanName.charAt(0).toUpperCase() + cleanName.slice(1)
+          : '';
         const resolved: UserPushSettings = {
           quietHoursEnabled: Boolean(raw.quietHoursEnabled),
           quietHoursStart: typeof raw.quietHoursStart === 'string' ? raw.quietHoursStart : '22:00',
           quietHoursEnd: typeof raw.quietHoursEnd === 'string' ? raw.quietHoursEnd : '07:00',
           defaultLeadMinutes: typeof raw.defaultLeadMinutes === 'number' ? raw.defaultLeadMinutes : 0,
           timezone: typeof raw.timezone === 'string' && raw.timezone ? raw.timezone : 'UTC',
+          displayName,
         };
         userSettingsCache.set(userId, resolved);
         return resolved;
@@ -191,68 +211,127 @@ serve(async (req: Request) => {
       const leadMinutes = isSnoozed
         ? 0
         : (typeof rem.offset_minutes === 'number' ? rem.offset_minutes : settings.defaultLeadMinutes);
-      const leadTriggerMs = rem.due_date_ms - Math.max(0, leadMinutes) * 60 * 1000;
-
       const level = rem.control_level?.toLowerCase() === 'critical' ? 'critical' : 'normal';
-      let attemptType: string | null = null;
+      const isMedical = isMedicalReminder(rem.title, rem.description);
 
-      if (effectiveDueMs >= lowerBoundMs && effectiveDueMs <= nowMs) {
-        const elapsedMs = nowMs - effectiveDueMs;
-        attemptType = 'base';
-        if (level === 'critical') {
-          if (elapsedMs >= 25 * 60 * 1000) attemptType = 'critical_5';
-          else if (elapsedMs >= 20 * 60 * 1000) attemptType = 'critical_4';
-          else if (elapsedMs >= 15 * 60 * 1000) attemptType = 'critical_3';
-          else if (elapsedMs >= 10 * 60 * 1000) attemptType = 'critical_2';
-          else if (elapsedMs >= 5 * 60 * 1000) attemptType = 'critical_1';
+      const resolveAttemptForDue = (targetDueMs: number, allowLead: boolean): string | null => {
+        if (targetDueMs >= lowerBoundMs && targetDueMs <= nowMs) {
+          const elapsedMs = nowMs - targetDueMs;
+          let type = 'base';
+          if (level === 'critical') {
+            if (elapsedMs >= 25 * 60 * 1000) type = 'critical_5';
+            else if (elapsedMs >= 20 * 60 * 1000) type = 'critical_4';
+            else if (elapsedMs >= 15 * 60 * 1000) type = 'critical_3';
+            else if (elapsedMs >= 10 * 60 * 1000) type = 'critical_2';
+            else if (elapsedMs >= 5 * 60 * 1000) type = 'critical_1';
+          }
+          return type;
         }
-      } else if (!isSnoozed && leadMinutes > 0 && nowMs >= leadTriggerMs && nowMs < rem.due_date_ms && leadTriggerMs >= lowerBoundMs) {
-        attemptType = 'lead';
+        const leadTriggerMs = targetDueMs - Math.max(0, leadMinutes) * 60 * 1000;
+        if (allowLead && !isSnoozed && leadMinutes > 0 && nowMs >= leadTriggerMs && nowMs < targetDueMs && leadTriggerMs >= lowerBoundMs) {
+          return 'lead';
+        }
+        return null;
+      };
+
+      const { data: collabs } = await supabase
+        .from('collaborations')
+        .select('member_id, role')
+        .eq('target_type', 'reminder')
+        .eq('target_id', rem.id);
+
+      const recipients: Array<{ userId: string; role: 'owner' | 'editor' | 'viewer' }> = [
+        { userId: rem.user_id, role: 'owner' },
+      ];
+      const seenRecipients = new Set<string>([rem.user_id]);
+      for (const c of collabs || []) {
+        if (c.member_id && !seenRecipients.has(c.member_id)) {
+          seenRecipients.add(c.member_id);
+          recipients.push({
+            userId: c.member_id,
+            role: c.role === 'editor' ? 'editor' : 'viewer',
+          });
+        }
       }
 
-      if (!attemptType) continue;
+      for (const recipient of recipients) {
+        const isSharedRecipient = recipient.userId !== rem.user_id;
+        const escalationMs = isSharedRecipient && isMedical ? MEDICAL_ESCALATION_DELAY_MS : 0;
+        const recipientDueMs = effectiveDueMs + escalationMs;
+        const attemptType = resolveAttemptForDue(recipientDueMs, !(isSharedRecipient && isMedical));
 
-      const { data: existingDelivery } = await supabase
-        .from('notification_deliveries')
-        .select('id')
-        .eq('reminder_id', rem.id)
-        .eq('attempt_type', attemptType)
-        .maybeSingle();
+        if (!attemptType) continue;
+        if (recipient.role === 'viewer' && attemptType.startsWith('critical_')) {
+          continue;
+        }
 
-      if (existingDelivery) continue;
+        const deliveryKey =
+          recipient.userId === rem.user_id
+            ? `${attemptType}_${effectiveDueMs}`
+            : `${attemptType}_${effectiveDueMs}_${recipient.userId}`;
 
-      const subs = await getUserSubs(rem.user_id);
-      if (subs.length === 0) continue;
+        const { data: existingDelivery } = await supabase
+          .from('notification_deliveries')
+          .select('id')
+          .eq('reminder_id', rem.id)
+          .eq('attempt_type', deliveryKey)
+          .maybeSingle();
 
-      const isQuiet =
-        settings.quietHoursEnabled &&
-        level !== 'critical' &&
-        isWithinQuietHours(nowMs, settings.quietHoursStart, settings.quietHoursEnd, settings.timezone);
+        if (existingDelivery) continue;
 
-      const actionToken = await signActionToken(rem.id, nowMs + 24 * 60 * 60 * 1000, ACTION_TOKEN_HMAC_SECRET);
-      const titlePrefix = attemptType === 'lead'
-        ? `⏰ En ${leadMinutes} min: `
-        : level === 'critical'
-          ? '🚨 Urgente: '
-          : '';
+        const subs = await getUserSubs(recipient.userId);
+        if (subs.length === 0) continue;
 
-      const pushPayload = JSON.stringify({
-        title: `${titlePrefix}${rem.title}`,
-        body: rem.description || 'Recordatorio de Veyra',
-        reminderId: rem.id,
-        level,
-        silent: isQuiet,
-        actionToken,
-      });
+        const recipientSettings = await getUserSettings(recipient.userId);
+        const effectiveLevel = recipient.role === 'viewer' ? 'normal' : level;
+        const isQuiet =
+          recipientSettings.quietHoursEnabled &&
+          effectiveLevel !== 'critical' &&
+          isWithinQuietHours(
+            nowMs,
+            recipientSettings.quietHoursStart,
+            recipientSettings.quietHoursEnd,
+            recipientSettings.timezone
+          );
 
-      const sent = await sendPushToSubs(subs, pushPayload);
-      dispatchedCount += sent;
+        const ownerPrefix =
+          isSharedRecipient && settings.displayName
+            ? isMedical
+              ? `${settings.displayName} aún no confirma: `
+              : `De ${settings.displayName}: `
+            : '';
+        const titlePrefix =
+          attemptType === 'lead'
+            ? `⏰ En ${leadMinutes} min: `
+            : effectiveLevel === 'critical'
+              ? '🚨 Urgente: '
+              : isSharedRecipient && isMedical
+                ? '💊 '
+                : '';
 
-      await supabase.from('notification_deliveries').insert({
-        reminder_id: rem.id,
-        user_id: rem.user_id,
-        attempt_type: attemptType,
-      });
+        const actionToken =
+          recipient.role === 'viewer'
+            ? undefined
+            : await signActionToken(rem.id, nowMs + 24 * 60 * 60 * 1000, ACTION_TOKEN_HMAC_SECRET);
+
+        const pushPayload = JSON.stringify({
+          title: `${titlePrefix}${ownerPrefix}${rem.title}`,
+          body: rem.description || (isSharedRecipient && isMedical ? 'Recordatorio médico pendiente de confirmación' : 'Recordatorio de Veyra'),
+          reminderId: rem.id,
+          level: effectiveLevel,
+          silent: isQuiet,
+          ...(actionToken ? { actionToken } : {}),
+        });
+
+        const sent = await sendPushToSubs(subs, pushPayload);
+        dispatchedCount += sent;
+
+        await supabase.from('notification_deliveries').insert({
+          reminder_id: rem.id,
+          user_id: recipient.userId,
+          attempt_type: deliveryKey,
+        });
+      }
     }
 
     // 2. Process upcoming non-deleted calendar events within max offset (7 days)

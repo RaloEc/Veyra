@@ -63,14 +63,14 @@ const MOCK_PREVIEW_REMINDER: Reminder = {
         { id: 'st1', title: 'Tomar 1 cápsula con abundante agua', completed: false },
         { id: 'st2', title: 'Comprobar presión arterial', completed: false },
     ]),
-    links: JSON.stringify(['https://meet.google.com/xyz-veyra']),
+    links: JSON.stringify(['https://meet.google.com/xyz-kuraly']),
 };
 
 const MOCK_TEST_REMINDER: Reminder = {
     id: 'test',
     user_id: 'preview_user',
     title: '⚡ Alarma Crítica de Prueba',
-    description: '¡Éxito! Veyra encendió la pantalla y sonó con máxima prioridad.',
+    description: '¡Éxito! Kuraly encendió la pantalla y sonó con máxima prioridad.',
     due_date_ms: 1773700000000,
     control_level: 'critical',
     priority: 2,
@@ -101,7 +101,7 @@ export default function ConfirmScreen() {
         language,
         vibrationEnabled,
     } = useStore();
-    const { colors, typography, isDark } = useVeyraTheme();
+    const { colors, typography, accent, isDark } = useVeyraTheme();
     const locale = language === 'es' ? es : enUS;
 
     const isTest = Boolean(id && (id.startsWith('test_') || id === 'test'));
@@ -190,7 +190,8 @@ export default function ConfirmScreen() {
 
     const reminder = reminderFromStore || dbReminder || lastReminderRef.current;
 
-    const isCritical = reminder?.control_level === 'critical';
+    const isViewerOnly = Boolean(reminder?.is_shared === 1 && reminder?.shared_role === 'viewer');
+    const isCritical = !isViewerOnly && reminder?.control_level === 'critical';
 
     const pulseAnim = useRef(new Animated.Value(1)).current;
 
@@ -380,6 +381,7 @@ export default function ConfirmScreen() {
     const completedSubtasksCount = localSubtasks.filter((st: any) => st.completed).length;
 
     const handleToggleLocalSubtask = useCallback(async (subtaskId: string) => {
+        if (isViewerOnly) return;
         LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
         setLocalSubtasks(prev =>
             prev.map((st: any) => (st.id === subtaskId ? { ...st, completed: !st.completed } : st))
@@ -387,7 +389,7 @@ export default function ConfirmScreen() {
         if (reminder?.id && !isPreview) {
             await toggleSubtask(reminder.id, subtaskId);
         }
-    }, [reminder?.id, isPreview, toggleSubtask]);
+    }, [reminder?.id, isPreview, isViewerOnly, toggleSubtask]);
 
     // Attachments handling
     const parsedAttachments = useMemo(() => {
@@ -449,8 +451,8 @@ export default function ConfirmScreen() {
     useEffect(() => {
         const onBackPress = () => {
             stopAlarmSound();
-            if (isPreview || isTest) {
-                router.replace('/');
+            if (isPreview || isTest || isViewerOnly) {
+                handleDismiss().catch(() => {});
                 return true;
             }
             // En alarma real, posponer 5 minutos y replegar la app a la pantalla de bloqueo
@@ -460,7 +462,7 @@ export default function ConfirmScreen() {
 
         const subscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
         return () => subscription.remove();
-    }, [isPreview, isTest, id, stopAlarmSound, handleSnoozeMinutes, router]);
+    }, [isPreview, isTest, isViewerOnly, id, stopAlarmSound, handleSnoozeMinutes, handleDismiss]);
 
     const handleOpenFile = useCallback(async (uri: string) => {
         try {
@@ -498,7 +500,7 @@ export default function ConfirmScreen() {
         }
     }, [language]);
 
-    const themeColor = isCritical ? '#E11D48' : '#3B82F6';
+    const themeColor = isCritical ? '#E11D48' : accent.primary;
 
     if (!reminder) {
         if (isLoadingDb) {
@@ -593,6 +595,14 @@ export default function ConfirmScreen() {
                                     : (language === 'es' ? 'RECORDATORIO' : 'REMINDER')}
                             </Text>
                         </View>
+
+                        {reminder.is_shared === 1 && reminder.shared_owner_name ? (
+                            <View style={[styles.levelBadgeWrap, { backgroundColor: accent.primaryBg, borderColor: `${accent.primary}55` }]}>
+                                <Text style={[styles.levelBadgeText, { color: accent.primary }]}>
+                                    {`DE: ${reminder.shared_owner_name.toUpperCase()}`}
+                                </Text>
+                            </View>
+                        ) : null}
 
                         <View style={[styles.overdueBadgeWrap, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)' }]}>
                             <Clock size={12} color={colors.textSecondary} />
@@ -772,7 +782,7 @@ export default function ConfirmScreen() {
                 )}
             </ScrollView>
 
-            {/* ─── 7. FOOTER FIJO: SNOOZE PILLS + SLIDE TO CONFIRM ─── */}
+            {/* ─── 7. FOOTER FIJO: SNOOZE PILLS + SLIDE TO CONFIRM (O ENTENDIDO PARA VIEWER) ─── */}
             <View
                 style={[
                     styles.fixedFooter,
@@ -783,53 +793,83 @@ export default function ConfirmScreen() {
                     },
                 ]}
             >
-                {/* Snooze Options Bar */}
-                <View style={styles.snoozeBar}>
-                    <Text style={[styles.snoozeLabel, { color: colors.textSecondary }]}>
-                        {language === 'es' ? 'Posponer alarma:' : 'Snooze alarm:'}
-                    </Text>
-                    <View style={styles.snoozePillsRow}>
-                        {SNOOZE_OPTIONS.map(mins => (
+                {isViewerOnly ? (
+                    <View style={{ gap: 10 }}>
+                        <Text style={{ textAlign: 'center', fontSize: 12, fontWeight: '600', color: colors.textSecondary }}>
+                            {language === 'es'
+                                ? 'Aviso compartido (solo lectura)'
+                                : 'Shared alert (view only)'}
+                        </Text>
+                        <TouchableOpacity
+                            onPress={handleDismiss}
+                            activeOpacity={0.85}
+                            style={{
+                                height: 52,
+                                borderRadius: 14,
+                                backgroundColor: themeColor,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexDirection: 'row',
+                                gap: 8,
+                            }}
+                        >
+                            <Check size={18} color="#FFFFFF" strokeWidth={2.8} />
+                            <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '700' }}>
+                                {language === 'es' ? 'Entendido' : 'Got it'}
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
+                ) : (
+                    <>
+                        {/* Snooze Options Bar */}
+                        <View style={styles.snoozeBar}>
+                            <Text style={[styles.snoozeLabel, { color: colors.textSecondary }]}>
+                                {language === 'es' ? 'Posponer alarma:' : 'Snooze alarm:'}
+                            </Text>
+                            <View style={styles.snoozePillsRow}>
+                                {SNOOZE_OPTIONS.map(mins => (
+                                    <TouchableOpacity
+                                        key={mins}
+                                        activeOpacity={0.7}
+                                        onPress={() => handleSnoozeMinutes(mins)}
+                                        style={[
+                                            styles.snoozeChip,
+                                            {
+                                                backgroundColor: colors.borderSubtle,
+                                                borderColor: colors.borderSubtle,
+                                            },
+                                        ]}
+                                    >
+                                        <Clock size={14} color={themeColor} />
+                                        <Text style={[styles.snoozeChipText, { color: colors.textPrimary }]}>
+                                            +{mins}m
+                                        </Text>
+                                    </TouchableOpacity>
+                                ))}
+                            </View>
+                        </View>
+
+                        {/* Slider de Confirmación Antierror */}
+                        <SlideToConfirm
+                            onConfirm={handleDone}
+                            label={language === 'es' ? 'Desliza para completar' : 'Slide to complete'}
+                            themeColor="#10B981"
+                            isDark={isDark}
+                        />
+
+                        {/* Botón Ignorar secundario (solo si no es crítico) */}
+                        {!isCritical && (
                             <TouchableOpacity
-                                key={mins}
-                                activeOpacity={0.7}
-                                onPress={() => handleSnoozeMinutes(mins)}
-                                style={[
-                                    styles.snoozeChip,
-                                    {
-                                        backgroundColor: colors.borderSubtle,
-                                        borderColor: colors.borderSubtle,
-                                    },
-                                ]}
+                                onPress={handleDismiss}
+                                activeOpacity={0.6}
+                                style={styles.dismissBtn}
                             >
-                                <Clock size={14} color={themeColor} />
-                                <Text style={[styles.snoozeChipText, { color: colors.textPrimary }]}>
-                                    +{mins}m
+                                <Text style={[styles.dismissText, { color: colors.textMuted }]}>
+                                    {language === 'es' ? 'Ignorar por ahora' : 'Dismiss for now'}
                                 </Text>
                             </TouchableOpacity>
-                        ))}
-                    </View>
-                </View>
-
-                {/* Slider de Confirmación Antierror */}
-                <SlideToConfirm
-                    onConfirm={handleDone}
-                    label={language === 'es' ? 'Desliza para completar' : 'Slide to complete'}
-                    themeColor="#10B981"
-                    isDark={isDark}
-                />
-
-                {/* Botón Ignorar secundario (solo si no es crítico) */}
-                {!isCritical && (
-                    <TouchableOpacity
-                        onPress={handleDismiss}
-                        activeOpacity={0.6}
-                        style={styles.dismissBtn}
-                    >
-                        <Text style={[styles.dismissText, { color: colors.textMuted }]}>
-                            {language === 'es' ? 'Ignorar por ahora' : 'Dismiss for now'}
-                        </Text>
-                    </TouchableOpacity>
+                        )}
+                    </>
                 )}
             </View>
 

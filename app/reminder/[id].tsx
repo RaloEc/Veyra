@@ -193,7 +193,7 @@ export default function ReminderDetailScreen() {
     const session = useStore(state => state.session);
     const isShared = reminder?.is_shared === 1 || Boolean(reminder?.shared_owner_id);
     const isOwner = !isShared || !reminder?.shared_owner_id || reminder.shared_owner_id === session?.user?.id;
-    const isReadOnly = isShared && !isOwner;
+    const isReadOnly = isShared && !isOwner && reminder?.shared_role !== 'editor';
 
     const [galleryImages, setGalleryImages] = useState<{ uri: string }[]>([]);
     const [galleryIndex, setGalleryIndex] = useState(0);
@@ -319,7 +319,7 @@ export default function ReminderDetailScreen() {
     };
 
     const handleComplete = async () => {
-        if (isCompleting || isExiting.current || !reminder) return;
+        if (isReadOnly || isCompleting || isExiting.current || !reminder) return;
         setIsCompleting(true);
 
         Animated.parallel([
@@ -508,7 +508,7 @@ export default function ReminderDetailScreen() {
                 });
             }
 
-            msg += `\n— Veyra`;
+            msg += `\n— Kuraly`;
 
             await Share.share({
                 title: reminder.title,
@@ -668,6 +668,15 @@ export default function ReminderDetailScreen() {
                         <View style={styles.heroSection}>
                             {/* Meta Tags Row */}
                             <View style={styles.metaRow}>
+                                {isShared && reminder.shared_owner_name && (
+                                    <View style={[styles.controlPill, { backgroundColor: isDark ? 'rgba(139, 92, 246, 0.16)' : 'rgba(139, 92, 246, 0.1)' }]}>
+                                        <Users size={12} color={accent.primary} />
+                                        <Text style={[styles.controlPillText, { color: accent.primary, fontWeight: '600' }]}>
+                                            {`De: ${reminder.shared_owner_name}`}
+                                        </Text>
+                                    </View>
+                                )}
+
                                 {isReadOnly && (
                                     <View style={[styles.controlPill, { backgroundColor: isDark ? 'rgba(56, 189, 248, 0.15)' : 'rgba(2, 132, 199, 0.1)' }]}>
                                         <Eye size={12} color={isDark ? '#38BDF8' : '#0284C7'} />
@@ -736,8 +745,12 @@ export default function ReminderDetailScreen() {
 
                             {/* Interactive Schedule Bar */}
                             <TouchableOpacity
-                                activeOpacity={0.7}
-                                onPress={() => setIsRescheduleModalVisible(true)}
+                                activeOpacity={isReadOnly ? 1 : 0.7}
+                                disabled={isReadOnly}
+                                onPress={() => {
+                                    if (isReadOnly) return;
+                                    setIsRescheduleModalVisible(true);
+                                }}
                                 style={[
                                     styles.dateButton,
                                     {
@@ -770,7 +783,7 @@ export default function ReminderDetailScreen() {
                                     </Text>
                                 </View>
 
-                                <ChevronRight size={15} color={colors.textMuted} />
+                                {!isReadOnly && <ChevronRight size={15} color={colors.textMuted} />}
                             </TouchableOpacity>
                         </View>
 

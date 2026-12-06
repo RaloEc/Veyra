@@ -12,7 +12,7 @@ export default function AuthCallbackFallbackScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
       <ActivityIndicator size="large" color={accent.primary} />
-      <Text style={[styles.label, { color: colors.textPrimary }]}>Conectando con Veyra...</Text>
+      <Text style={[styles.label, { color: colors.textPrimary }]}>Conectando con Kuraly...</Text>
     </View>
   );
 }

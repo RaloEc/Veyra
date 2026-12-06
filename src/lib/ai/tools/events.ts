@@ -6,7 +6,7 @@ import { ToolDefinition } from '../providers/provider';
 export const eventToolDefinitions: ToolDefinition[] = [
   {
     name: 'create_event',
-    description: 'Crea un nuevo evento o cita en el calendario de Veyra con rango horario.',
+    description: 'Crea un nuevo evento o cita en el calendario de Kuraly con rango horario.',
     parameters: {
       type: 'object',
       properties: {

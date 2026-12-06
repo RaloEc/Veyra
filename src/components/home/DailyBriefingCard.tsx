@@ -90,7 +90,7 @@ export function DailyBriefingCard() {
 
             message += `----------------------------------------\n`;
             message += `${t('briefing.share_summary', { count: allSorted.length, completed: todayCompleted.length })}\n`;
-            message += `Veyra`;
+            message += `Kuraly`;
 
             await Share.share({
                 title: `${t('briefing.share_title', { defaultValue: 'Agenda del día' })} - ${dateStr}`,

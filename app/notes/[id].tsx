@@ -142,7 +142,12 @@ import {
 export default function NoteDetailAndEditScreen() {
     const { t } = useTranslation();
     const router = useRouter();
-    const { id, pageIndex, isNew } = useLocalSearchParams<{ id: string; pageIndex?: string; isNew?: string }>();
+    const { id, pageIndex, isNew, searchQuery } = useLocalSearchParams<{
+        id: string;
+        pageIndex?: string;
+        isNew?: string;
+        searchQuery?: string;
+    }>();
     const insets = useSafeAreaInsets();
     const { width: windowWidth, height: windowHeight } = useWindowDimensions();
     const { colors, typography, radii, accent, isDark, isAmoled } = useVeyraTheme();
@@ -1215,11 +1220,24 @@ export default function NoteDetailAndEditScreen() {
         }
     }, [pageIndex, pages.length, setCurrentPageIndex]);
 
-    // Si el acceso a la nota fue revocado por el propietario
+    const flashedSearchKeyRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (!searchQuery || !webViewReady || !contentRendered) return;
+        const key = `${id}:${pageIndex ?? ''}:${searchQuery}`;
+        if (flashedSearchKeyRef.current === key) return;
+        flashedSearchKeyRef.current = key;
+        const timer = setTimeout(() => {
+            yjsEditorRef.current?.flashSearchMatch?.(searchQuery);
+        }, 120);
+        return () => clearTimeout(timer);
+    }, [id, pageIndex, searchQuery, webViewReady, contentRendered]);
+
+    // Si el acceso a la nota fue revocado por el propietario o el usuario abandonó la colaboración
     useEffect(() => {
         if (isRevoked || !hasAccess) {
             Keyboard.dismiss();
             setIsEditMode(false);
+            useNotesStore.getState().loadNotes().catch(() => {});
             Alert.alert(
                 t('collaboration.access_revoked_title', { defaultValue: 'Acceso bloqueado' }),
                 t('collaboration.access_revoked_desc', { defaultValue: 'El propietario ha retirado tu acceso a esta nota. Ya no puedes acceder a su contenido.' }),
@@ -1227,6 +1245,7 @@ export default function NoteDetailAndEditScreen() {
                     {
                         text: t('common.accept', { defaultValue: 'Entendido' }),
                         onPress: () => {
+                            useNotesStore.getState().loadNotes().catch(() => {});
                             router.replace('/notes');
                         },
                     },
@@ -1443,7 +1462,7 @@ export default function NoteDetailAndEditScreen() {
         if (!useStore.getState().session?.user) {
             Alert.alert(
                 'Inicia sesión',
-                'Necesitas iniciar sesión en Veyra para adjuntar archivos desde Google Drive.',
+                'Necesitas iniciar sesión en Kuraly para adjuntar archivos desde Google Drive.',
             );
             return;
         }

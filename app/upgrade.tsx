@@ -96,7 +96,7 @@ export default function UpgradeScreen() {
                     onPress={() => router.back()}
                 />
                 <Text style={[styles.headerTitle, { color: colors.textPrimary, fontSize: 20 }]}>
-                    Veyra PRO
+                    Kuraly Pro
                 </Text>
                 <View style={{ width: 34 }} />
             </View>
@@ -109,7 +109,7 @@ export default function UpgradeScreen() {
                 <View style={styles.heroSection}>
                     <View style={[styles.proBadgePill, { backgroundColor: 'rgba(245, 158, 11, 0.15)' }]}>
                         <Crown size={15} color="#F59E0B" />
-                        <Text style={styles.proBadgeText}>VEYRA PRO</Text>
+                        <Text style={styles.proBadgeText}>Kuraly Pro</Text>
                     </View>
 
                     <Text style={[styles.heroHeading, { color: colors.textPrimary, fontSize: typography.h1.fontSize }]}>

@@ -146,7 +146,7 @@ export const AlarmPermissionsModal: React.FC<AlarmPermissionsModalProps> = ({
                 Date.now() + 5000,
                 'critical',
                 userId,
-                '¡Éxito! Veyra encendió la pantalla y sonó con máxima prioridad.'
+                '¡Éxito! Kuraly encendió la pantalla y sonó con máxima prioridad.'
             );
 
             const notifIds = await NotificationService.scheduleReminderNotification(testReminder, soundSettings);

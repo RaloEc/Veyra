@@ -311,6 +311,27 @@ export default function JoinScreen() {
         }
 
         if (!invitation?.invite_code) return;
+
+        if (invitation.status !== 'pending') {
+            setError('Esta invitación ya no está activa.');
+            return;
+        }
+        if (invitation.expires_at) {
+            const expMs = new Date(invitation.expires_at).getTime();
+            if (!Number.isNaN(expMs) && expMs <= Date.now()) {
+                setError('Esta invitación ha expirado.');
+                return;
+            }
+        }
+        if (
+            typeof invitation.max_uses === 'number' &&
+            invitation.max_uses > 0 &&
+            (invitation.uses_count ?? 0) >= invitation.max_uses
+        ) {
+            setError('Esta invitación alcanzó el límite máximo de usos.');
+            return;
+        }
+
         setSubmitting(true);
         setError(null);
 
@@ -689,7 +710,7 @@ export default function JoinScreen() {
                         </Text>
                         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
                             {ownerEmail ? `${ownerEmail} te ha invitado a colaborar.` : 'Has recibido una invitación.'}
-                            {'\n\n'}Inicia sesión o crea una cuenta en Veyra para unirte a este recurso compartido.
+                            {'\n\n'}Inicia sesión o crea una cuenta en Kuraly para unirte a este recurso compartido.
                         </Text>
 
                         <View style={styles.buttonWrapper}>

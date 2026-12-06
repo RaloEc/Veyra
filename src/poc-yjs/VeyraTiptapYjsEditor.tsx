@@ -47,6 +47,11 @@ export interface VeyraTiptapEditorRef {
     toggleHeaderRow?: () => void;
     setCellColor?: (color: string) => void;
     setTableAlign?: (align: 'left' | 'center' | 'right') => void;
+    applyTableFormula?: (presetId: string, snippet: string) => void;
+    applyTableNumberFormat?: (config: { format: string; decimals?: number | null; currencySymbol?: string | null }) => void;
+    adjustTableDecimals?: (delta: 1 | -1) => void;
+    commitTableFormula?: () => void;
+    cancelTableFormula?: () => void;
     openSlashMenu?: () => void;
     unsetFormat: () => void;
     undo: () => void;
@@ -83,6 +88,7 @@ export interface VeyraTiptapEditorRef {
     pasteText: (text: string) => void;
     sendAction: (action: string, type?: string, data?: any) => void;
     registerToolbar: (listener: (items: any[]) => void) => void;
+    flashSearchMatch?: (term: string) => void;
 }
 
 export interface EditorToolbarState {
@@ -107,6 +113,8 @@ export interface EditorToolbarState {
     canMergeCells?: boolean;
     canSplitCell?: boolean;
     tableAlign?: 'left' | 'center' | 'right';
+    numberFormat?: string;
+    cellFormula?: string | null;
     stats?: {
         words: number;
         characters: number;
@@ -362,6 +370,21 @@ export const VeyraTiptapYjsEditor = forwardRef<VeyraTiptapEditorRef, VeyraTiptap
                 case 'setTableAlign':
                     executeInWebView(`window.veyraSetTableAlign && window.veyraSetTableAlign(${JSON.stringify(data)})`);
                     break;
+                case 'applyTableFormula':
+                    executeInWebView(`window.veyraTableApplyFormula && window.veyraTableApplyFormula(${JSON.stringify(data?.presetId || '')}, ${JSON.stringify(data?.snippet || '=')})`);
+                    break;
+                case 'applyTableNumberFormat':
+                    executeInWebView(`window.veyraTableApplyNumberFormat && window.veyraTableApplyNumberFormat(${JSON.stringify(data || { format: 'general' })})`);
+                    break;
+                case 'adjustTableDecimals':
+                    executeInWebView(`window.veyraTableAdjustDecimals && window.veyraTableAdjustDecimals(${JSON.stringify(data === -1 ? -1 : 1)})`);
+                    break;
+                case 'commitTableFormula':
+                    executeInWebView('window.veyraTableCommitFormula && window.veyraTableCommitFormula()');
+                    break;
+                case 'cancelTableFormula':
+                    executeInWebView('window.veyraTableCancelFormula && window.veyraTableCancelFormula()');
+                    break;
                 case 'openSlashMenu':
                     executeInWebView('window.veyraOpenSlashMenu && window.veyraOpenSlashMenu()');
                     break;
@@ -519,6 +542,21 @@ export const VeyraTiptapYjsEditor = forwardRef<VeyraTiptapEditorRef, VeyraTiptap
             },
             setTableAlign: (align: 'left' | 'center' | 'right') => {
                 executeInWebView(`window.veyraSetTableAlign && window.veyraSetTableAlign(${JSON.stringify(align)})`);
+            },
+            applyTableFormula: (presetId: string, snippet: string) => {
+                executeInWebView(`window.veyraTableApplyFormula && window.veyraTableApplyFormula(${JSON.stringify(presetId)}, ${JSON.stringify(snippet)})`);
+            },
+            applyTableNumberFormat: (config: { format: string; decimals?: number | null; currencySymbol?: string | null }) => {
+                executeInWebView(`window.veyraTableApplyNumberFormat && window.veyraTableApplyNumberFormat(${JSON.stringify(config)})`);
+            },
+            adjustTableDecimals: (delta: 1 | -1) => {
+                executeInWebView(`window.veyraTableAdjustDecimals && window.veyraTableAdjustDecimals(${JSON.stringify(delta)})`);
+            },
+            commitTableFormula: () => {
+                executeInWebView('window.veyraTableCommitFormula && window.veyraTableCommitFormula()');
+            },
+            cancelTableFormula: () => {
+                executeInWebView('window.veyraTableCancelFormula && window.veyraTableCancelFormula()');
             },
             openSlashMenu: () => {
                 executeInWebView('window.veyraOpenSlashMenu && window.veyraOpenSlashMenu()');
@@ -854,6 +892,99 @@ export const VeyraTiptapYjsEditor = forwardRef<VeyraTiptapEditorRef, VeyraTiptap
                     `window.veyraPaste && window.veyraPaste(${escaped}); true;`
                 );
             },
+            flashSearchMatch: (term: string) => {
+                const clean = (term || '').trim();
+                if (!clean) return;
+                const safeTerm = JSON.stringify(clean);
+                const safeAccent = JSON.stringify(accentColor || '#2DD4BF');
+                executeInWebView(`
+                    try {
+                        var term = ${safeTerm};
+                        var accent = ${safeAccent};
+                        var root = document.querySelector('.ProseMirror');
+                        if (!root || !term) return;
+
+                        var styleId = 'veyra-search-pulse-style';
+                        var styleEl = document.getElementById(styleId);
+                        if (!styleEl) {
+                            styleEl = document.createElement('style');
+                            styleEl.id = styleId;
+                            document.head.appendChild(styleEl);
+                        }
+                        styleEl.textContent =
+                            '@keyframes veyra-search-pulse {' +
+                            '  0% { background-color: color-mix(in srgb, ' + accent + ' 16%, transparent); box-shadow: 0 0 0 0 color-mix(in srgb, ' + accent + ' 45%, transparent); }' +
+                            '  45% { background-color: color-mix(in srgb, ' + accent + ' 42%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, ' + accent + ' 22%, transparent); }' +
+                            '  100% { background-color: color-mix(in srgb, ' + accent + ' 14%, transparent); box-shadow: 0 0 0 0 color-mix(in srgb, ' + accent + ' 0%, transparent); }' +
+                            '}' +
+                            '.veyra-search-pulse-overlay {' +
+                            '  position: fixed; pointer-events: none; z-index: 9999; border-radius: 4px;' +
+                            '  animation: veyra-search-pulse 0.65s cubic-bezier(0.16, 1, 0.3, 1) 3;' +
+                            '}';
+
+                        var foldMap = { 'á':'a','à':'a','ä':'a','â':'a','é':'e','è':'e','ë':'e','ê':'e','í':'i','ì':'i','ï':'i','î':'i','ó':'o','ò':'o','ö':'o','ô':'o','ú':'u','ù':'u','ü':'u','û':'u','ñ':'n' };
+                        function fold(s) {
+                            var low = s.toLowerCase(), out = '';
+                            for (var i = 0; i < low.length; i++) out += (foldMap[low[i]] || low[i]);
+                            return out;
+                        }
+
+                        var needles = [fold(term)];
+                        var words = fold(term).split(/\\s+/).filter(function(w){ return w.length >= 2; });
+                        for (var wi = 0; wi < words.length; wi++) needles.push(words[wi]);
+
+                        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+                        var matchedNode = null, matchIdx = -1, matchedLen = 0;
+                        var node;
+                        while ((node = walker.nextNode())) {
+                            if (!node.nodeValue) continue;
+                            var hay = fold(node.nodeValue);
+                            for (var ni = 0; ni < needles.length; ni++) {
+                                var idx = hay.indexOf(needles[ni]);
+                                if (idx !== -1) {
+                                    matchedNode = node;
+                                    matchIdx = idx;
+                                    matchedLen = needles[ni].length;
+                                    break;
+                                }
+                            }
+                            if (matchedNode) break;
+                        }
+
+                        if (!matchedNode) return;
+                        var range = document.createRange();
+                        range.setStart(matchedNode, matchIdx);
+                        range.setEnd(matchedNode, Math.min(matchedNode.nodeValue.length, matchIdx + matchedLen));
+
+                        var parentEl = matchedNode.parentElement;
+                        if (parentEl && parentEl.scrollIntoView) {
+                            parentEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                        }
+
+                        setTimeout(function() {
+                            var rects = range.getClientRects();
+                            var overlays = [];
+                            for (var r = 0; r < rects.length; r++) {
+                                var rect = rects[r];
+                                if (rect.width <= 0 || rect.height <= 0) continue;
+                                var ov = document.createElement('div');
+                                ov.className = 'veyra-search-pulse-overlay';
+                                ov.style.left = (rect.left - 2) + 'px';
+                                ov.style.top = (rect.top - 1) + 'px';
+                                ov.style.width = (rect.width + 4) + 'px';
+                                ov.style.height = (rect.height + 2) + 'px';
+                                document.body.appendChild(ov);
+                                overlays.push(ov);
+                            }
+                            setTimeout(function() {
+                                for (var k = 0; k < overlays.length; k++) {
+                                    if (overlays[k].parentNode) overlays[k].parentNode.removeChild(overlays[k]);
+                                }
+                            }, 1950);
+                        }, 260);
+                    } catch (e) {}
+                `);
+            },
         }));
 
         useEffect(() => {
@@ -917,7 +1048,7 @@ export const VeyraTiptapYjsEditor = forwardRef<VeyraTiptapEditorRef, VeyraTiptap
                                         process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
                                         'sb_publishable_5y3OReimX6RP2Tcpl8Ailw_V52PADlk';
 
-                                    const systemPrompt = `Eres el asistente de IA integrado en el editor de notas de Veyra.
+                                    const systemPrompt = `Eres el asistente de IA integrado en el editor de notas de Kuraly.
 El usuario te dará una orden que comienza tras el comando /ia.
 Tu objetivo es responder SIEMPRE un JSON válido con la siguiente estructura:
 {
@@ -927,6 +1058,12 @@ Tu objetivo es responder SIEMPRE un JSON válido con la siguiente estructura:
 }
 Reglas:
 - Si type = "table", estructura: <table><thead><tr><th><p>Columna</p></th></tr></thead><tbody><tr><td><p>Dato</p></td></tr></tbody></table>. Toda celda th y td DEBE tener <p>.
+- FÓRMULAS Y FORMATOS EN TABLAS:
+  * Puedes agregar fórmulas reales en celdas usando data-formula="=..." (ej. <td data-formula="=SUMA(B2:B5)"><p>0</p></td>). El editor recalcula automáticamente la fórmula.
+  * Coordenadas: columnas A, B, C... y filas 1, 2, 3... (fila 1 suele ser el encabezado).
+  * Rangos continuos SIEMPRE con dos puntos (ej. B2:B5, nunca B2;B5). El punto y coma ";" solo separa argumentos distintos (ej. =RESTA(B2; C2) o =SI(B2>0; "OK"; "No")).
+  * Funciones disponibles (únicamente estas 10): SUMA, PROMEDIO, RESTA, PRODUCTO, MIN, MAX, CONTAR, ABS, REDONDEAR, SI.
+  * Formatos numéricos en <td>: data-number-format="currency" (o "number", "accounting", "percent") y opcionalmente data-currency-symbol="$" y data-number-decimals="2".
 - Si type = "task_list", estructura: <ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Tarea</p></li></ul>.
 - Si type = "code", estructura: <pre><code class="language-{lang}">{código}</code></pre>.
 - Si type = "rich_text", usa <h2>, <h3>, <p>, <strong>, <em>, <ul>, <ol>.
@@ -1107,6 +1244,8 @@ Responde únicamente con el JSON sin bloques de código markdown alrededor.`;
                                 canMergeCells: Boolean(data.canMergeCells),
                                 canSplitCell: Boolean(data.canSplitCell),
                                 tableAlign: data.tableAlign || 'left',
+                                numberFormat: data.numberFormat || 'general',
+                                cellFormula: data.cellFormula || null,
                                 stats: data.stats || undefined,
                             };
                             onToolbarStateChange?.(fullState);
@@ -1120,6 +1259,8 @@ Responde únicamente con el JSON sin bloques de código markdown alrededor.`;
                                     canMergeCells: fullState.canMergeCells,
                                     canSplitCell: fullState.canSplitCell,
                                     tableAlign: data.tableAlign || 'left',
+                                    numberFormat: data.numberFormat || 'general',
+                                    cellFormula: data.cellFormula || null,
                                 });
                             }
                             if (fullState.isBold) items.push('bold');

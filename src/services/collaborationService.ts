@@ -10,7 +10,64 @@ import {
     BatchCollabItem,
 } from '../types/db';
 
+export type SubscriptionTier = 'free' | 'premium';
+
+export const COLLABORATOR_LIMITS: Record<SubscriptionTier, Partial<Record<CollabTargetType, number>>> = {
+    free: {
+        reminder: 10,
+        event: 15,
+        note: 20,
+        folder: 20,
+        batch: 10,
+    },
+    premium: {
+        reminder: 30,
+        event: 50,
+        note: 50,
+        folder: 50,
+        batch: 30,
+    },
+};
+
+export function getCollaboratorLimit(
+    targetType: CollabTargetType,
+    tier: SubscriptionTier = 'free'
+): number {
+    return COLLABORATOR_LIMITS[tier]?.[targetType] ?? COLLABORATOR_LIMITS.free[targetType] ?? 10;
+}
+
 export const CollaborationService = {
+    async resolveUserTier(userId: string): Promise<SubscriptionTier> {
+        if (!userId) return 'free';
+        try {
+            const { data } = await supabase
+                .from('profiles')
+                .select('is_premium')
+                .eq('id', userId)
+                .maybeSingle();
+            return data?.is_premium ? 'premium' : 'free';
+        } catch {
+            return 'free';
+        }
+    },
+
+    async getCollaboratorCount(targetType: CollabTargetType, targetId: string): Promise<number> {
+        try {
+            const { count, error } = await supabase
+                .from('collaborations')
+                .select('id', { count: 'exact', head: true })
+                .eq('target_type', targetType)
+                .eq('target_id', targetId);
+            if (error || typeof count !== 'number') return 0;
+            return count;
+        } catch {
+            return 0;
+        }
+    },
+
+    async hasCollaborators(targetType: CollabTargetType, targetId: string): Promise<boolean> {
+        return (await this.getCollaboratorCount(targetType, targetId)) > 0;
+    },
     /**
      * Genera una nueva invitación para compartir un recurso (carpeta, recordatorio, nota o evento).
      * Devuelve el objeto de la invitación y los enlaces para compartir.
@@ -20,11 +77,22 @@ export const CollaborationService = {
         targetId: string,
         targetName: string,
         role: CollabRole = targetType === 'reminder' ? 'viewer' : 'editor',
-        isPublicMembers: boolean = true
+        isPublicMembers: boolean = true,
+        options?: { expiresInHours?: number | null; maxUses?: number | null }
     ): Promise<{ invitation: ShareInvitation; inviteUrl: string; deepLink: string }> {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) {
             throw new Error('Debes iniciar sesión para compartir recursos');
+        }
+
+        const [tier, currentCount] = await Promise.all([
+            this.resolveUserTier(user.id),
+            this.getCollaboratorCount(targetType, targetId),
+        ]);
+        const limit = getCollaboratorLimit(targetType, tier);
+        if (currentCount >= limit) {
+            const resourceLabel = targetType === 'reminder' ? 'recordatorio' : 'recurso';
+            throw new Error(`Has alcanzado el límite de ${limit} personas para este ${resourceLabel}.`);
         }
 
         const payload: any = {
@@ -37,14 +105,28 @@ export const CollaborationService = {
             status: 'pending',
         };
 
+        if (options) {
+            if (options.expiresInHours === null) {
+                payload.expires_at = null;
+            } else if (typeof options.expiresInHours === 'number' && options.expiresInHours > 0) {
+                payload.expires_at = new Date(Date.now() + options.expiresInHours * 3600 * 1000).toISOString();
+            }
+            if (typeof options.maxUses === 'number' && options.maxUses > 0) {
+                payload.max_uses = options.maxUses;
+            } else if (options.maxUses === null) {
+                payload.max_uses = null;
+            }
+        }
+
         let { data, error } = await supabase
             .from('share_invitations')
             .insert(payload)
             .select()
             .single();
 
-        if (error && (error.code === 'PGRST204' || error.message?.includes('is_public_members'))) {
+        if (error && (error.code === 'PGRST204' || error.message?.includes('is_public_members') || error.message?.includes('max_uses'))) {
             delete payload.is_public_members;
+            if (error.message?.includes('max_uses')) delete payload.max_uses;
             const retry = await supabase
                 .from('share_invitations')
                 .insert(payload)
@@ -87,6 +169,113 @@ export const CollaborationService = {
     },
 
     /**
+     * Obtiene las invitaciones activas (pendientes, no expiradas y con usos disponibles) para un recurso.
+     */
+    async getActiveInvitations(
+        targetType: CollabTargetType,
+        targetId: string
+    ): Promise<ShareInvitation[]> {
+        try {
+            const { data, error } = await supabase
+                .from('share_invitations')
+                .select('*')
+                .eq('target_type', targetType)
+                .eq('target_id', targetId)
+                .eq('status', 'pending')
+                .order('created_at', { ascending: false });
+
+            if (error || !data) return [];
+
+            const now = Date.now();
+            return (data as ShareInvitation[]).filter((inv) => {
+                if (inv.expires_at) {
+                    const expMs = new Date(inv.expires_at).getTime();
+                    if (!Number.isNaN(expMs) && expMs <= now) return false;
+                }
+                if (typeof inv.max_uses === 'number' && inv.max_uses > 0) {
+                    if ((inv.uses_count ?? 0) >= inv.max_uses) return false;
+                }
+                return true;
+            });
+        } catch (err) {
+            console.warn('[CollaborationService] Error obteniendo invitaciones activas:', err);
+            return [];
+        }
+    },
+
+    /**
+     * Revoca una invitación activa cambiando su estado a 'revoked'.
+     */
+    async revokeInvitation(invitationId: string): Promise<boolean> {
+        const { error } = await supabase
+            .from('share_invitations')
+            .update({ status: 'revoked' })
+            .eq('id', invitationId);
+
+        if (error) {
+            throw new Error(error.message || 'No se pudo revocar el enlace');
+        }
+        return true;
+    },
+
+    /**
+     * Obtiene la información del propietario mediante la RPC `get_resource_owner_info`
+     * con fallback a metadatos del usuario actual o actividad.
+     */
+    async getOwnerInfo(
+        targetType: CollabTargetType,
+        targetId: string,
+        ownerId?: string
+    ): Promise<{ id: string; name: string; email?: string } | null> {
+        try {
+            const { data: rpcData, error: rpcError } = await supabase.rpc('get_resource_owner_info', {
+                p_target_type: targetType,
+                p_target_id: targetId,
+            });
+            const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+            if (!rpcError && row && (row.owner_id || row.id)) {
+                const resolvedId = row.owner_id || row.id;
+                const resolvedName =
+                    row.full_name ||
+                    row.name ||
+                    row.user_name ||
+                    (row.email ? String(row.email).split('@')[0] : undefined) ||
+                    'Propietario';
+                return {
+                    id: resolvedId,
+                    name: resolvedName,
+                    email: row.email || undefined,
+                };
+            }
+        } catch {
+            // Fallback si la RPC no existe o falla
+        }
+
+        try {
+            const { useStore } = await import('../store/useStore');
+            const session = useStore.getState().session;
+            const currentUserId = session?.user?.id;
+            if (currentUserId && (!ownerId || ownerId === currentUserId)) {
+                const storeUserName = useStore.getState().userName;
+                const meta = session?.user?.user_metadata;
+                const myName =
+                    storeUserName ||
+                    meta?.full_name ||
+                    meta?.name ||
+                    meta?.settings?.userName ||
+                    (session?.user?.email ? session.user.email.split('@')[0] : 'Propietario');
+                return {
+                    id: currentUserId,
+                    name: myName,
+                    email: session?.user?.email,
+                };
+            }
+        } catch { }
+
+        return this.getResourceOwner(targetType, targetId);
+    },
+
+    /**
      * Genera una invitación de colaboración en lote para múltiples elementos (eventos y recordatorios).
      * Permite a los invitados unirse a todos los recursos seleccionados con un solo código.
      */
@@ -101,6 +290,15 @@ export const CollaborationService = {
         }
         if (!items || items.length === 0) {
             throw new Error('No hay elementos seleccionados para compartir');
+        }
+
+        const tier = await this.resolveUserTier(user.id);
+        for (const it of items) {
+            const limit = getCollaboratorLimit(it.target_type, tier);
+            const currentCount = await this.getCollaboratorCount(it.target_type, it.target_id);
+            if (currentCount >= limit) {
+                throw new Error(`"${it.target_name}" ya alcanzó el límite de ${limit} personas.`);
+            }
         }
 
         const first = items[0];
@@ -156,7 +354,7 @@ export const CollaborationService = {
                     'added',
                     it.target_name,
                     `${actorName} compartió este elemento en lote`
-                ).catch(() => {});
+                ).catch(() => { });
             }
         } catch (actErr) {
             console.warn('[CollaborationService] Error registrando actividad del lote:', actErr);
@@ -297,7 +495,7 @@ export const CollaborationService = {
                 data.target_name,
                 `${actorName} se unió como colaborador`
             );
-        } catch {}
+        } catch { }
 
         return {
             success: true,
@@ -439,7 +637,7 @@ export const CollaborationService = {
             const tempChannel = supabase.channel(channelName, { config: { private: true } });
             await new Promise<void>((resolve) => {
                 const timer = setTimeout(() => {
-                    supabase.removeChannel(tempChannel).catch(() => {});
+                    supabase.removeChannel(tempChannel).catch(() => { });
                     resolve();
                 }, 3500);
 
@@ -452,13 +650,13 @@ export const CollaborationService = {
                         }).finally(() => {
                             clearTimeout(timer);
                             setTimeout(() => {
-                                supabase.removeChannel(tempChannel).catch(() => {});
+                                supabase.removeChannel(tempChannel).catch(() => { });
                             }, 400);
                             resolve();
                         });
                     } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
                         clearTimeout(timer);
-                        supabase.removeChannel(tempChannel).catch(() => {});
+                        supabase.removeChannel(tempChannel).catch(() => { });
                         resolve();
                     }
                 });
@@ -659,9 +857,10 @@ export const CollaborationService = {
     async notifyChange(params: {
         targetType: CollabTargetType;
         targetId: string;
-        action: 'completed' | 'uncompleted' | 'edited' | 'added' | 'deleted';
+        action: CollaborationActivity['action'];
         itemTitle: string;
         details?: string;
+        skipActivityLog?: boolean;
     }): Promise<void> {
         try {
             const { data: { user } } = await supabase.auth.getUser();
@@ -671,18 +870,20 @@ export const CollaborationService = {
             const storeUserName = useStore.getState().userName;
             const actorName = storeUserName || user.user_metadata?.full_name || user.user_metadata?.name || user.user_metadata?.settings?.userName || (user.email ? user.email.split('@')[0] : 'Un colaborador');
 
-            // Guardar en el historial de actividad de colaboración
-            this.logActivity(
-                params.targetType,
-                params.targetId,
-                params.action,
-                params.itemTitle,
-                params.details
-            ).catch(err => {
-                console.warn('[CollaborationService] Error guardando log de actividad:', err);
-            });
+            if (!params.skipActivityLog) {
+                // Guardar en el historial de actividad de colaboración
+                this.logActivity(
+                    params.targetType,
+                    params.targetId,
+                    params.action,
+                    params.itemTitle,
+                    params.details
+                ).catch(err => {
+                    console.warn('[CollaborationService] Error guardando log de actividad:', err);
+                });
+            }
 
-            // Invocación asíncrona a la Edge Function
+            // Invocación asíncrona a la Edge Function (skipActivityLog: true porque ya se registró arriba o por el caller)
             supabase.functions.invoke('collab-notify', {
                 body: {
                     targetType: params.targetType,
@@ -692,6 +893,7 @@ export const CollaborationService = {
                     action: params.action,
                     itemTitle: params.itemTitle,
                     details: params.details,
+                    skipActivityLog: true,
                 },
             }).catch(err => {
                 console.warn('[CollaborationService] Error invocando collab-notify:', err);
@@ -775,7 +977,7 @@ export const CollaborationService = {
                             .eq('id', recent.id);
                         return;
                     }
-                } catch {}
+                } catch { }
             }
 
             const { error } = await supabase.from('collaboration_activity').insert(payload);
@@ -1034,7 +1236,7 @@ export const CollaborationService = {
                 .maybeSingle();
 
             if (collab?.role) return collab.role as CollabRole;
-        } catch (e) {}
+        } catch (e) { }
         return 'editor';
     },
 
@@ -1113,7 +1315,7 @@ export const CollaborationService = {
                     const { useNotesStore } = await import('../store/useNotesStore');
                     const localNote = useNotesStore.getState().notes.find(n => n.id === targetId);
                     folderId = localNote?.folder_id || null;
-                } catch {}
+                } catch { }
 
                 if (!folderId) {
                     const { data: noteRow } = await supabase
@@ -1232,7 +1434,7 @@ export const CollaborationService = {
                         }
                     }
                 }
-            } catch {}
+            } catch { }
             return { isOwner: true, role: 'editor', canEdit: true, hasAccess: true, isRevoked: false };
         }
     },
@@ -1311,7 +1513,7 @@ export const CollaborationService = {
                     const { useNotesStore } = await import('../store/useNotesStore');
                     const localNote = useNotesStore.getState().notes.find(n => n.id === targetId);
                     folderId = localNote?.folder_id || null;
-                } catch {}
+                } catch { }
 
                 if (!folderId) {
                     const { data: noteRow } = await supabase.from('notes').select('folder_id').eq('id', targetId).maybeSingle();

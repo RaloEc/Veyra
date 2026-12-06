@@ -5,17 +5,15 @@ import {
     TouchableOpacity,
     StyleSheet,
 } from 'react-native';
-import { format, isToday, differenceInMinutes, isSameDay } from 'date-fns';
+import { format, isSameDay } from 'date-fns';
+import { es, enUS } from 'date-fns/locale';
 import { CalendarEvent } from '../../types/db';
 import { isEventOccurringOnDate } from '../../services/eventService';
 import { useVeyraTheme } from '../../theme/useVeyraTheme';
-import { VeyraCard } from '../ui/VeyraCard';
+import { useStore } from '../../store/useStore';
+import { hexWithAlpha, formatEventLocationLabel } from '../../utils/colorUtils';
 import {
-    Clock,
-    MapPin,
-    Repeat,
     FileText,
-    Edit3,
     Calendar as CalendarIcon,
 } from '@tamagui/lucide-icons';
 import { useRouter } from 'expo-router';
@@ -25,6 +23,7 @@ interface EventItemRowProps {
     itemTime?: number;
     occurrenceDate?: Date;
     onPress?: () => void;
+    onLongPress?: () => void;
     onPressNote?: (noteId?: string | null) => void;
     onCreateNoteForEvent?: (event: CalendarEvent) => void;
 }
@@ -34,11 +33,14 @@ export function EventItemRow({
     itemTime,
     occurrenceDate,
     onPress,
+    onLongPress,
     onPressNote,
     onCreateNoteForEvent,
 }: EventItemRowProps) {
     const router = useRouter();
-    const { colors, accent, isDark } = useVeyraTheme();
+    const { colors } = useVeyraTheme();
+    const language = useStore(s => s.language);
+    const dateLocale = language === 'es' ? es : enUS;
 
     const startDate = new Date(event.start_time_ms);
     const endDate = new Date(event.end_time_ms);
@@ -46,7 +48,6 @@ export function EventItemRow({
     const startTimeFormatted = format(startDate, 'HH:mm');
     const endTimeFormatted = format(endDate, 'HH:mm');
 
-    // Comprobar si el evento está "En curso ahora"
     const nowMs = Date.now();
     const today = new Date(nowMs);
     const targetDate = itemTime ? new Date(itemTime) : (occurrenceDate || startDate);
@@ -61,21 +62,17 @@ export function EventItemRow({
         isHappeningNow = nowMs >= startToday.getTime() && nowMs <= endToday.getTime();
     }
 
-    // Duración en minutos / horas
-    const durationMin = Math.max(0, differenceInMinutes(endDate, startDate));
-    let durationStr = '';
-    if (durationMin > 0) {
-        if (durationMin < 60) {
-            durationStr = `${durationMin}m`;
-        } else {
-            const h = Math.floor(durationMin / 60);
-            const m = durationMin % 60;
-            durationStr = m > 0 ? `${h}h ${m}m` : `${h}h`;
-        }
-    }
-
-    const eventColor = event.color || accent.primary || '#3B82F6';
+    const eventColor = event.color || '#3B82F6';
     const isRecurring = Boolean(event.repeat_rule && event.repeat_rule !== 'null');
+    const locationLabel = formatEventLocationLabel(event.location);
+
+    const datePrefix = !isTargetToday
+        ? `${format(targetDate, 'd MMM', { locale: dateLocale }).toLowerCase()} · `
+        : '';
+    const timeText = Boolean(event.is_all_day)
+        ? (language === 'es' ? 'Todo el día' : 'All day')
+        : `${startTimeFormatted} - ${endTimeFormatted}`;
+    const metaLine = `${datePrefix}${timeText}${locationLabel ? ` · ${locationLabel}` : ''}${isRecurring ? ' · ↻' : ''}`;
 
     const handleNotePress = (e: any) => {
         if (e && e.stopPropagation) e.stopPropagation();
@@ -88,208 +85,127 @@ export function EventItemRow({
                     params: { id: event.note_id },
                 });
             }
-        } else {
-            if (onCreateNoteForEvent) {
-                onCreateNoteForEvent(event);
-            } else {
-                router.push({
-                    pathname: '/notes/create',
-                    params: {
-                        eventId: event.id,
-                        folderId: event.folder_id || undefined,
-                        initialTitle: `${event.title} - ${format(startDate, 'dd/MM/yyyy')}`,
-                    },
-                });
-            }
+        } else if (onCreateNoteForEvent) {
+            onCreateNoteForEvent(event);
         }
     };
 
-    const handleEditPress = (e: any) => {
-        if (e && e.stopPropagation) e.stopPropagation();
-        router.push({ pathname: '/events/create', params: { id: event.id } });
-    };
-
-    const eventTintBg = isDark
-        ? (isHappeningNow ? `${eventColor}24` : `${eventColor}14`)
-        : (isHappeningNow ? `${eventColor}18` : `${eventColor}0C`);
-
-    const eventBorderColor = isDark
-        ? (isHappeningNow ? eventColor : `${eventColor}40`)
-        : (isHappeningNow ? eventColor : `${eventColor}2E`);
+    const eventTintBg = hexWithAlpha(eventColor, isHappeningNow ? 0.11 : 0.05);
+    const eventBorderColor = hexWithAlpha(eventColor, isHappeningNow ? 0.38 : 0.19);
 
     return (
-        <View style={styles.itemContainer}>
-            <VeyraCard
-                level={1}
-                radius="lg"
-                bordered={true}
-                borderLevel={isHappeningNow ? 'medium' : 'subtle'}
-                onPress={onPress || (() => router.push({ pathname: '/events/[id]', params: { id: event.id } }))}
-                contentContainerStyle={[
-                    styles.itemContent,
-                    {
-                        backgroundColor: eventTintBg,
-                        borderColor: eventBorderColor,
-                        borderWidth: isHappeningNow ? 1.5 : 1,
-                    },
-                ]}
-            >
-                {/* ─── Fila Superior: Icono Evento + Título + Badge 'EVENTO'/'EN CURSO' + Botón Editar ─── */}
-                <View style={styles.cardHeaderRow}>
-                    <View style={styles.cardHeaderLeft}>
-                        {/* Icono temático de calendario */}
-                        <View style={[styles.eventIconBox, { backgroundColor: isDark ? `${eventColor}28` : `${eventColor}18` }]}>
-                            <CalendarIcon size={12} color={eventColor as any} />
-                        </View>
+        <TouchableOpacity
+            activeOpacity={0.78}
+            onPress={onPress || (() => router.push({ pathname: '/events/[id]', params: { id: event.id } }))}
+            onLongPress={onLongPress}
+            style={[
+                styles.cardContainer,
+                {
+                    backgroundColor: eventTintBg,
+                    borderColor: eventBorderColor,
+                },
+            ]}
+        >
+            {/* Barra vertical izquierda de 3dp */}
+            <View style={[styles.leftBar, { backgroundColor: eventColor }]} />
 
-                        <Text
-                            style={[
-                                styles.itemTitle,
-                                { color: colors.textPrimary },
-                            ]}
-                            numberOfLines={1}
-                        >
-                            {event.title}
-                        </Text>
-
-                        {isHappeningNow ? (
-                            <View style={[styles.liveBadge, { backgroundColor: isDark ? `${eventColor}35` : `${eventColor}20` }]}>
-                                <View style={[styles.liveDot, { backgroundColor: eventColor }]} />
-                                <Text style={[styles.liveBadgeText, { color: eventColor }]}>
-                                    EN CURSO
-                                </Text>
-                            </View>
-                        ) : (
-                            <View style={[styles.eventBadge, { backgroundColor: isDark ? `${eventColor}20` : `${eventColor}14` }]}>
-                                <Text style={[styles.eventBadgeText, { color: eventColor }]}>
-                                    EVENTO
-                                </Text>
-                            </View>
-                        )}
-                    </View>
-
-                    <TouchableOpacity
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        onPress={handleEditPress}
-                        style={styles.itemEditBtn}
-                        activeOpacity={0.7}
+            {/* Contenido principal */}
+            <View style={styles.contentCol}>
+                {/* Fila 1: Icono en caja + Título + Badge EN CURSO */}
+                <View style={styles.row1}>
+                    <View
+                        style={[
+                            styles.eventIconBox,
+                            {
+                                backgroundColor: hexWithAlpha(eventColor, 0.13),
+                                borderColor: hexWithAlpha(eventColor, 0.21),
+                            },
+                        ]}
                     >
-                        <Edit3 size={14} color={colors.textMuted} />
-                    </TouchableOpacity>
-                </View>
-
-                {/* ─── Fila Inferior: Horario, Ubicación y Chips de Notas ─── */}
-                <View style={styles.cardFooterRow}>
-                    {/* Caja de tiempo */}
-                    <View style={styles.cardDateBox}>
-                        <Clock size={12} color={(isHappeningNow ? eventColor : colors.textSecondary) as any} />
-                        <Text style={[styles.itemExactDateText, { color: isHappeningNow ? eventColor : colors.textPrimary }]}>
-                            {startTimeFormatted} – {endTimeFormatted}
-                        </Text>
-                        {durationStr ? (
-                            <Text style={[styles.itemDurationText, { color: colors.textMuted }]}>
-                                • {durationStr}
-                            </Text>
-                        ) : null}
+                        <CalendarIcon size={10} color={eventColor as any} />
                     </View>
 
-                    {/* Chips de metadatos (Ubicación, Notas, Recurrencia) */}
-                    <View style={styles.cardChipsRow}>
-                        {Boolean(event.location) && (
-                            <View style={[styles.metaChip, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.04)' }]}>
-                                <MapPin size={10.5} color={colors.textSecondary} />
-                                <Text style={[styles.metaChipText, { color: colors.textSecondary }]} numberOfLines={1}>
-                                    {event.location}
-                                </Text>
-                            </View>
-                        )}
+                    <Text
+                        style={[styles.itemTitle, { color: colors.textPrimary }]}
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                    >
+                        {event.title}
+                    </Text>
 
-                        {isRecurring && (
-                            <View style={[styles.metaChip, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.04)' }]}>
-                                <Repeat size={10.5} color={colors.textMuted} />
-                            </View>
-                        )}
+                    {isHappeningNow && (
+                        <View style={[styles.liveBadge, { backgroundColor: hexWithAlpha(eventColor, 0.14) }]}>
+                            <View style={[styles.liveDot, { backgroundColor: eventColor }]} />
+                            <Text style={[styles.liveBadgeText, { color: eventColor }]}>
+                                {language === 'es' ? 'EN CURSO' : 'LIVE'}
+                            </Text>
+                        </View>
+                    )}
+                </View>
 
-                        {/* Botón / Chip interactivo de notas vinculadas */}
+                {/* Fila 2: Metadatos + icono discreto de nota */}
+                <View style={styles.row2}>
+                    <Text
+                        style={[styles.metaText, { color: colors.textSecondary }]}
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                    >
+                        {metaLine}
+                    </Text>
+
+                    {Boolean(event.note_id) && (
                         <TouchableOpacity
-                            activeOpacity={0.7}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                             onPress={handleNotePress}
-                            style={[
-                                styles.metaChip,
-                                event.note_id
-                                    ? {
-                                          backgroundColor: isDark ? 'rgba(59, 130, 246, 0.16)' : 'rgba(37, 99, 235, 0.1)',
-                                          borderWidth: StyleSheet.hairlineWidth,
-                                          borderColor: '#3B82F6',
-                                      }
-                                    : { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.04)' },
-                            ]}
+                            activeOpacity={0.7}
+                            style={styles.noteIconBtn}
                         >
-                            <FileText
-                                size={10.5}
-                                color={event.note_id ? '#3B82F6' : colors.textMuted}
-                            />
-                            <Text
-                                style={[
-                                    styles.metaChipText,
-                                    {
-                                        color: event.note_id ? '#3B82F6' : colors.textSecondary,
-                                        fontWeight: event.note_id ? '700' : '500',
-                                    },
-                                ]}
-                            >
-                                {event.note_id ? 'Nota' : '+ Nota'}
-                            </Text>
+                            <FileText size={12} color={colors.textMuted as any} />
                         </TouchableOpacity>
-                    </View>
+                    )}
                 </View>
-            </VeyraCard>
-        </View>
+            </View>
+        </TouchableOpacity>
     );
 }
 
 const styles = StyleSheet.create({
-    itemContainer: {
+    cardContainer: {
+        flexDirection: 'row',
+        alignItems: 'stretch',
+        borderRadius: 8,
+        paddingVertical: 8,
+        paddingHorizontal: 10,
+        borderWidth: 1,
         marginBottom: 8,
     },
-    itemContent: {
-        paddingVertical: 12,
-        paddingHorizontal: 14,
+    leftBar: {
+        width: 3,
+        borderRadius: 999,
+        marginRight: 10,
     },
-    cardHeaderRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 8,
-    },
-    cardHeaderLeft: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 9,
+    contentCol: {
         flex: 1,
+        gap: 4,
+    },
+    row1: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
     },
     eventIconBox: {
-        width: 22,
-        height: 22,
-        borderRadius: 6,
+        width: 20,
+        height: 20,
+        borderRadius: 5,
+        borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
     },
-    eventBadge: {
-        paddingHorizontal: 6,
-        paddingVertical: 2,
-        borderRadius: 4,
-    },
-    eventBadgeText: {
-        fontSize: 9,
-        fontWeight: '800',
-        letterSpacing: 0.5,
-    },
     itemTitle: {
-        fontSize: 14.5,
+        fontSize: 12.5,
         fontWeight: '700',
-        letterSpacing: -0.2,
-        flexShrink: 1,
+        letterSpacing: -0.15,
+        flex: 1,
     },
     liveBadge: {
         flexDirection: 'row',
@@ -300,58 +216,29 @@ const styles = StyleSheet.create({
         gap: 4,
     },
     liveDot: {
-        width: 5,
-        height: 5,
-        borderRadius: 3,
+        width: 4,
+        height: 4,
+        borderRadius: 2,
     },
     liveBadgeText: {
-        fontSize: 9,
+        fontSize: 8.5,
         fontWeight: '800',
-        letterSpacing: 0.5,
+        letterSpacing: 0.4,
     },
-    itemEditBtn: {
-        padding: 4,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    cardFooterRow: {
+    row2: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        marginTop: 8,
-        paddingTop: 6,
         gap: 8,
     },
-    cardDateBox: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-        flexShrink: 1,
-    },
-    itemExactDateText: {
-        fontSize: 12,
-        fontWeight: '600',
-        letterSpacing: -0.1,
-    },
-    itemDurationText: {
+    metaText: {
         fontSize: 11,
         fontWeight: '400',
+        flex: 1,
     },
-    cardChipsRow: {
-        flexDirection: 'row',
+    noteIconBtn: {
+        padding: 2,
         alignItems: 'center',
-        gap: 5,
-    },
-    metaChip: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 3.5,
-        paddingHorizontal: 6,
-        paddingVertical: 2.5,
-        borderRadius: 5,
-    },
-    metaChipText: {
-        fontSize: 10.5,
-        fontWeight: '500',
+        justifyContent: 'center',
     },
 });

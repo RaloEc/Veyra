@@ -139,15 +139,15 @@ export function ShareEventsMorphCard({
         text += '────────────────────────\n';
         if (inviteCode) {
             text += isEs
-                ? `🔑 Código de invitación: ${inviteCode}\n(Pégalo en Veyra > Unirse con código)\n\n`
-                : `🔑 Invitation code: ${inviteCode}\n(Paste it in Veyra > Join with code)\n\n`;
+                ? `🔑 Código de invitación: ${inviteCode}\n(Pégalo en Kuraly > Unirse con código)\n\n`
+                : `🔑 Invitation code: ${inviteCode}\n(Paste it in Kuraly > Join with code)\n\n`;
         }
         if (link) {
             text += isEs
-                ? `👉 Abrir en la app Veyra:\n${link}\n\n`
-                : `👉 Open in Veyra app:\n${link}\n\n`;
+                ? `👉 Abrir en la app Kuraly:\n${link}\n\n`
+                : `👉 Open in Kuraly app:\n${link}\n\n`;
         }
-        text += 'Organizado con Veyra ✨';
+        text += 'Organizado con Kuraly ✨';
 
         return text;
     };
@@ -199,8 +199,8 @@ export function ShareEventsMorphCard({
                 Alert.alert(
                     isEs ? 'Inicio de sesión requerido' : 'Login required',
                     isEs
-                        ? 'Para compartir elementos con un enlace corto necesitas iniciar sesión en tu cuenta de Veyra.'
-                        : 'To share items with a short link, please sign in to your Veyra account.'
+                        ? 'Para compartir elementos con un enlace corto necesitas iniciar sesión en tu cuenta de Kuraly.'
+                        : 'To share items with a short link, please sign in to your Kuraly account.'
                 );
                 setIsSharing(false);
                 return;
@@ -282,8 +282,8 @@ export function ShareEventsMorphCard({
 
             await Share.share({
                 title: isEs
-                    ? (isOnlyReminders ? 'Compartir recordatorios de Veyra' : 'Compartir eventos de Veyra')
-                    : (isOnlyReminders ? 'Share Veyra Reminders' : 'Share Veyra Events'),
+                    ? (isOnlyReminders ? 'Compartir recordatorios de Kuraly' : 'Compartir eventos de Kuraly')
+                    : (isOnlyReminders ? 'Share Kuraly Reminders' : 'Share Kuraly Events'),
                 message,
             });
 

@@ -412,6 +412,32 @@ REGLAS DE CONCIENCIA DE AGENDA (Relación con eventos del usuario):
  * AIService - Servicio orquestador desacoplado de Veyra
  * Expone métodos de alto nivel para la UI y la lógica de negocio sin que conozcan los detalles del LLM.
  */
+function formatPromptWithHistory(
+  baseText: string | undefined,
+  history: unknown
+): string | undefined {
+  if (!Array.isArray(history) || history.length === 0) return baseText;
+  const valid = history
+    .filter(
+      (m: any) =>
+        m &&
+        (m.role === 'user' || m.role === 'assistant') &&
+        typeof m.text === 'string' &&
+        m.text.trim().length > 0
+    )
+    .slice(-6);
+  if (valid.length === 0) return baseText;
+
+  const lines = valid.map((m: any) => `${m.role === 'user' ? 'Usuario' : 'Kuraly'}: ${m.text.trim()}`);
+  return [
+    'Historial de conversación reciente (úsalos para resolver referencias o respuestas a tu pregunta anterior):',
+    ...lines,
+    '',
+    'Nuevo mensaje del usuario:',
+    baseText?.trim() || '(archivo o audio adjunto)',
+  ].join('\n');
+}
+
 export class AIService {
   private provider: AIProvider;
   private inFlightRequests: Set<string> = new Set();
@@ -464,7 +490,7 @@ export class AIService {
 
     try {
       const input: AIInput = {
-        text: trimmed,
+        text: formatPromptWithHistory(trimmed, context?.conversationHistory) || trimmed,
         requestId,
         context: {
           ...dtContext,
@@ -475,7 +501,7 @@ export class AIService {
         },
       };
 
-      const systemPrompt = `Eres el asistente inteligente de Veyra, una app de productividad con Recordatorios, Eventos y Notas.
+      const systemPrompt = `Eres el asistente inteligente de Kuraly, una app de productividad con Recordatorios, Eventos y Notas.
 Tu objetivo es clasificar e interpretar la intención del usuario devolviendo ÚNICAMENTE un objeto JSON válido acorde al schema 'AIActionProposal'.
 
 Contexto temporal del usuario:
@@ -526,7 +552,8 @@ Reglas:
      * Si afecta a varios ítems: usa action: "batch_update".
      * Si es mover notas: usa action: "move_note".
      * Si es eliminar: usa action: "delete_filtered".
-8. Devuelve JSON sin formato markdown ni comillas triples adicionales.`;
+8. Devuelve JSON sin formato markdown ni comillas triples adicionales.
+9. Si devuelves "action": "clarify", nunca saludes ni llames al usuario "Veyra" ni "Kuraly" (esos son nombres de la app); haz la pregunta directamente en español natural.`;
 
       const rawProposal = await this.provider.generateStructured<unknown>(
         input,
@@ -589,7 +616,7 @@ Reglas:
 
     try {
       const input: AIInput = {
-        text: trimmed,
+        text: formatPromptWithHistory(trimmed, context?.conversationHistory) || trimmed,
         requestId,
         context: {
           ...dtContext,
@@ -600,7 +627,7 @@ Reglas:
         },
       };
 
-      const systemPrompt = `Eres el asistente inteligente de edición de Veyra. El usuario ya tiene datos creados y desea MODIFICARLOS, MOVERLOS o ELIMINARLOS usando lenguaje natural.
+      const systemPrompt = `Eres el asistente inteligente de edición de Kuraly. El usuario ya tiene datos creados y desea MODIFICARLOS, MOVERLOS o ELIMINARLOS usando lenguaje natural.
 Tu objetivo es interpretar la orden del usuario y devolver ÚNICAMENTE un objeto JSON válido acorde al schema 'AIActionProposal'.
 
 Contexto temporal del usuario:
@@ -713,8 +740,10 @@ Devuelve JSON sin formato markdown ni comillas triples adicionales.`;
     const requestId = `quickadd_audio_${Date.now()}`;
 
     try {
+      const historyText = formatPromptWithHistory(undefined, context?.conversationHistory);
       const input: AIInput = {
         requestId,
+        ...(historyText ? { text: historyText } : {}),
         attachments: [
           {
             uri: 'inline://voice_prompt.m4a',
@@ -734,7 +763,7 @@ Devuelve JSON sin formato markdown ni comillas triples adicionales.`;
         },
       };
 
-      const systemPrompt = `Eres el asistente inteligente de Veyra, una app de productividad con Recordatorios, Eventos y Notas.
+      const systemPrompt = `Eres el asistente inteligente de Kuraly, una app de productividad con Recordatorios, Eventos y Notas.
 Escucha el audio adjunto en el que el usuario te dice qué desea registrar o modificar. Tu objetivo es clasificar e interpretar su intención devolviendo ÚNICAMENTE un objeto JSON válido con la acción y la transcripción.
 
 Contexto temporal del usuario:
@@ -844,9 +873,10 @@ Reglas:
         ? 'Escucha el audio adjunto con atención y extrae la intención correspondiente.'
         : 'Analiza la imagen o documento adjunto (puede ser un horario de clases o de trabajo, recibo, factura, lista de tareas o cita) y extrae todos los eventos o recordatorios en formato JSON.';
 
+      const baseMediaText = userHint ? `Instrucción del usuario: ${userHint}` : defaultMediaInstruction;
       const input: AIInput = {
         requestId,
-        text: userHint ? `Instrucción del usuario: ${userHint}` : defaultMediaInstruction,
+        text: formatPromptWithHistory(baseMediaText, context?.conversationHistory) || baseMediaText,
         attachments: mediaItems.map((item, idx) => ({
           uri: item.uri || `inline://media_attachment_${idx}`,
           mimeType: item.mimeType || mimeType,
@@ -862,7 +892,7 @@ Reglas:
         },
       };
 
-      const systemPrompt = `Eres el asistente inteligente de Veyra, una app de productividad con Recordatorios, Eventos y Notas.
+      const systemPrompt = `Eres el asistente inteligente de Kuraly, una app de productividad con Recordatorios, Eventos y Notas.
 Analiza con máxima precisión la imagen, imágenes o documentos adjuntos (pueden ser horarios de clases, tablas semanales, facturas, recibos, citas médicas, volantes o apuntes). Si hay múltiples archivos adjuntos, integra y combina la información sin duplicar.
 
 Contexto temporal del usuario:

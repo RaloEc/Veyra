@@ -104,9 +104,12 @@ export const DEFAULT_A4_HEADER_FOOTER_CONFIG: A4HeaderFooterConfig = {
     showDocumentText: true,
 };
 
-const STORAGE_NOTE_HF_PREFIX = 'veyra_a4_hf_note_v1_';
-const STORAGE_NOTE_FORMAT_PREFIX = 'veyra_page_format_note_v1_';
-const SAVED_TEMPLATES_KEY = 'veyra_a4_hf_saved_templates_v1';
+const STORAGE_NOTE_HF_PREFIX = 'kuraly_a4_hf_note_v1_';
+const LEGACY_STORAGE_NOTE_HF_PREFIX = 'veyra_a4_hf_note_v1_';
+const STORAGE_NOTE_FORMAT_PREFIX = 'kuraly_page_format_note_v1_';
+const LEGACY_STORAGE_NOTE_FORMAT_PREFIX = 'veyra_page_format_note_v1_';
+const SAVED_TEMPLATES_KEY = 'kuraly_a4_hf_saved_templates_v1';
+const LEGACY_SAVED_TEMPLATES_KEY = 'veyra_a4_hf_saved_templates_v1';
 
 export function cloneBand(b?: Partial<A4BandConfig> | null): A4BandConfig {
     const rawImages = Array.isArray(b?.images) ? b!.images : [];
@@ -224,7 +227,13 @@ export function sanitizeA4HeaderFooterConfig(parsed?: any): A4HeaderFooterConfig
 export async function loadNotePageFormatForNote(noteId?: string | null): Promise<'infinite' | 'a4' | null> {
     if (!noteId || noteId === 'create') return null;
     try {
-        const raw = await AsyncStorage.getItem(`${STORAGE_NOTE_FORMAT_PREFIX}${noteId}`);
+        let raw = await AsyncStorage.getItem(`${STORAGE_NOTE_FORMAT_PREFIX}${noteId}`);
+        if (!raw) {
+            raw = await AsyncStorage.getItem(`${LEGACY_STORAGE_NOTE_FORMAT_PREFIX}${noteId}`);
+            if (raw === 'a4' || raw === 'infinite') {
+                await AsyncStorage.setItem(`${STORAGE_NOTE_FORMAT_PREFIX}${noteId}`, raw).catch(() => {});
+            }
+        }
         if (raw === 'a4' || raw === 'infinite') return raw;
     } catch {
         // ignore
@@ -246,7 +255,13 @@ export async function loadA4HeaderFooterConfigForNote(noteId?: string | null): P
         return sanitizeA4HeaderFooterConfig(null);
     }
     try {
-        const raw = await AsyncStorage.getItem(`${STORAGE_NOTE_HF_PREFIX}${noteId}`);
+        let raw = await AsyncStorage.getItem(`${STORAGE_NOTE_HF_PREFIX}${noteId}`);
+        if (!raw) {
+            raw = await AsyncStorage.getItem(`${LEGACY_STORAGE_NOTE_HF_PREFIX}${noteId}`);
+            if (raw) {
+                await AsyncStorage.setItem(`${STORAGE_NOTE_HF_PREFIX}${noteId}`, raw).catch(() => {});
+            }
+        }
         if (raw) {
             return sanitizeA4HeaderFooterConfig(JSON.parse(raw));
         }
@@ -280,7 +295,13 @@ function parseTemplatesArray(parsed: any): A4HeaderFooterSavedTemplate[] {
 
 export async function loadSavedA4Templates(): Promise<A4HeaderFooterSavedTemplate[]> {
     try {
-        const raw = await AsyncStorage.getItem(SAVED_TEMPLATES_KEY);
+        let raw = await AsyncStorage.getItem(SAVED_TEMPLATES_KEY);
+        if (!raw) {
+            raw = await AsyncStorage.getItem(LEGACY_SAVED_TEMPLATES_KEY);
+            if (raw) {
+                await AsyncStorage.setItem(SAVED_TEMPLATES_KEY, raw).catch(() => {});
+            }
+        }
         if (!raw) return [];
         return parseTemplatesArray(JSON.parse(raw));
     } catch {

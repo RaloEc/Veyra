@@ -10,6 +10,7 @@ import { WidgetService } from './widgetService';
 import { notifyTagsChanged } from './TagService';
 import i18n from '../lib/i18n';
 import { computeNotePreviewText } from '../utils/pageUtils';
+import { isValidAccentTheme } from '../theme/accentColors';
 
 export interface SyncStoreHandlers {
     getMainStoreState?: () => any;
@@ -318,7 +319,7 @@ export const SyncService = {
                     syncStoreHandlers.setMainStoreState?.({ amoledEnabled: cloudAmoled });
                 }
                 const cloudAccent = metaSettings?.accentTheme || userData?.user_metadata?.accentTheme;
-                if (cloudAccent && cloudAccent !== store.accentTheme) {
+                if (isValidAccentTheme(cloudAccent) && cloudAccent !== store.accentTheme) {
                     syncStoreHandlers.setMainStoreState?.({ accentTheme: cloudAccent });
                 }
                 if (metaSettings.language && metaSettings.language !== store.language) {
@@ -481,7 +482,9 @@ export const SyncService = {
             if (!remote || local.last_modified_ms > remote.last_modified_ms) {
                 // Local gana - subir al servidor
                 if (isSharedItem(local, userId)) {
-                    toUpdateRemoteShared.push(local);
+                    if (local.shared_role !== 'viewer') {
+                        toUpdateRemoteShared.push(local);
+                    }
                 } else {
                     toUpsertRemoteOwn.push(this.localReminderToRemote(local, userId));
                 }
@@ -498,11 +501,83 @@ export const SyncService = {
             }
         }
 
+        // Resolver en lote rol y nombre del propietario para recordatorios compartidos entrantes
+        const sharedRoleMap = new Map<string, 'viewer' | 'editor'>();
+        const sharedOwnerNameMap = new Map<string, string>();
+        const sharedIncoming = toUpsertLocal.filter((r: any) => r.user_id && r.user_id !== userId);
+        if (sharedIncoming.length > 0) {
+            try {
+                const ownerIds = Array.from(new Set(sharedIncoming.map((r: any) => String(r.user_id))));
+                const [collabsRes, profilesRes, actsRes] = await Promise.all([
+                    supabase
+                        .from('collaborations')
+                        .select('target_id, role')
+                        .eq('target_type', 'reminder')
+                        .eq('member_id', userId),
+                    supabase.from('profiles').select('id, email').in('id', ownerIds),
+                    supabase
+                        .from('collaboration_activity')
+                        .select('actor_id, actor_name')
+                        .in('actor_id', ownerIds)
+                        .not('actor_name', 'is', null)
+                        .order('created_at', { ascending: false })
+                        .limit(100),
+                ]);
+                if (collabsRes.data) {
+                    for (const c of collabsRes.data) {
+                        sharedRoleMap.set(c.target_id, c.role === 'editor' ? 'editor' : 'viewer');
+                    }
+                }
+                const emailMap = new Map<string, string>();
+                const rawNameMap = new Map<string, string>();
+                if (profilesRes.data) {
+                    for (const p of profilesRes.data) {
+                        if (p.email) emailMap.set(p.id, p.email);
+                    }
+                }
+                if (actsRes.data) {
+                    for (const a of actsRes.data) {
+                        if (a.actor_name && !rawNameMap.has(a.actor_id)) {
+                            rawNameMap.set(a.actor_id, a.actor_name);
+                        }
+                    }
+                }
+                for (const oid of ownerIds) {
+                    let display = rawNameMap.get(oid)?.trim();
+                    if (display && display.includes('@')) {
+                        const prefix = display.split('@')[0];
+                        display = prefix ? prefix.charAt(0).toUpperCase() + prefix.slice(1) : undefined;
+                    }
+                    if (!display) {
+                        const email = emailMap.get(oid);
+                        if (email && email.includes('@')) {
+                            const prefix = email.split('@')[0];
+                            display = prefix ? prefix.charAt(0).toUpperCase() + prefix.slice(1) : undefined;
+                        }
+                    }
+                    if (display) sharedOwnerNameMap.set(oid, display);
+                }
+            } catch (metaErr) {
+                console.warn('[Sync] Error resolving shared reminder metadata:', metaErr);
+            }
+        }
+
         // Aplicar actualizaciones locales dentro de una sola transacción
         if (toUpsertLocal.length > 0 || localNew.length > 0) {
             await withSerializedTransaction(db, async () => {
                 for (const remote of toUpsertLocal) {
-                    await this.upsertLocalReminder(db, remote, userId);
+                    const isSharedRem = Boolean(remote.user_id && remote.user_id !== userId);
+                    await this.upsertLocalReminder(
+                        db,
+                        remote,
+                        userId,
+                        isSharedRem
+                            ? {
+                                  sharedRole: sharedRoleMap.get(remote.id),
+                                  sharedOwnerName: sharedOwnerNameMap.get(remote.user_id) ?? undefined,
+                              }
+                            : undefined
+                    );
                 }
                 if (localNew.length > 0) {
                     await db.runAsync(
@@ -664,13 +739,25 @@ export const SyncService = {
         };
     },
 
-    async upsertLocalReminder(db: any, remote: any, userId: string): Promise<void> {
+    async upsertLocalReminder(
+        db: any,
+        remote: any,
+        userId: string,
+        meta?: { sharedRole?: 'viewer' | 'editor' | null; sharedOwnerName?: string | null }
+    ): Promise<void> {
         const existing = (await db.getFirstAsync(
-            `SELECT id FROM reminders WHERE id = ?`, [remote.id]
+            `SELECT id, shared_role, shared_owner_name FROM reminders WHERE id = ?`,
+            [remote.id]
         )) as Reminder | null;
 
         const isShared = (remote.user_id && remote.user_id !== userId) ? 1 : 0;
         const sharedOwnerId = isShared ? remote.user_id : null;
+        const sharedRole = isShared
+            ? (meta?.sharedRole !== undefined ? meta.sharedRole : (existing?.shared_role || 'viewer'))
+            : null;
+        const sharedOwnerName = isShared
+            ? (meta?.sharedOwnerName !== undefined ? meta.sharedOwnerName : (existing?.shared_owner_name || null))
+            : null;
 
         const params = [
             remote.id,
@@ -695,18 +782,20 @@ export const SyncService = {
             remote.subtasks ? (typeof remote.subtasks === 'string' ? remote.subtasks : JSON.stringify(remote.subtasks)) : null,
             isShared,
             sharedOwnerId,
+            sharedRole,
+            sharedOwnerName,
             remote.event_id || null,
             remote.offset_minutes !== undefined && remote.offset_minutes !== null ? Number(remote.offset_minutes) : null,
         ];
 
         if (existing) {
             await db.runAsync(
-                `UPDATE reminders SET user_id=?, title=?, description=?, due_date_ms=?, snooze_until_ms=?, repeat_rule=?, control_level=?, priority=?, status=?, next_attempt_ms=?, retry_count=?, max_retries=?, last_modified_ms=?, deleted=?, deleted_at_ms=?, notification_ids=?, attachments=?, links=?, subtasks=?, is_shared=?, shared_owner_id=?, event_id=?, offset_minutes=? WHERE id=?`,
+                `UPDATE reminders SET user_id=?, title=?, description=?, due_date_ms=?, snooze_until_ms=?, repeat_rule=?, control_level=?, priority=?, status=?, next_attempt_ms=?, retry_count=?, max_retries=?, last_modified_ms=?, deleted=?, deleted_at_ms=?, notification_ids=?, attachments=?, links=?, subtasks=?, is_shared=?, shared_owner_id=?, shared_role=?, shared_owner_name=?, event_id=?, offset_minutes=? WHERE id=?`,
                 [...params.slice(1), remote.id]
             );
         } else {
             await db.runAsync(
-                `INSERT INTO reminders (id, user_id, title, description, due_date_ms, snooze_until_ms, repeat_rule, control_level, priority, status, next_attempt_ms, retry_count, max_retries, last_modified_ms, deleted, deleted_at_ms, notification_ids, attachments, links, subtasks, is_shared, shared_owner_id, event_id, offset_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                `INSERT INTO reminders (id, user_id, title, description, due_date_ms, snooze_until_ms, repeat_rule, control_level, priority, status, next_attempt_ms, retry_count, max_retries, last_modified_ms, deleted, deleted_at_ms, notification_ids, attachments, links, subtasks, is_shared, shared_owner_id, shared_role, shared_owner_name, event_id, offset_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 params
             );
         }

@@ -7,8 +7,10 @@ import { useStore } from '../store/useStore';
 import { useNotesStore } from '../store/useNotesStore';
 import { useFoldersStore } from '../store/useFoldersStore';
 import { useEventsStore } from '../store/useEventsStore';
+import { usePomodoroStore, type PomodoroSyncPayload } from '../store/usePomodoroStore';
 import Constants from 'expo-constants';
 import { normalizeControlLevel } from '../types/db';
+import { isValidAccentTheme } from '../theme/accentColors';
 
 class RealtimeServiceManager {
     private channel: RealtimeChannel | null = null;
@@ -45,17 +47,92 @@ class RealtimeServiceManager {
                         const db = await getDB();
                         if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
                             const remote = payload.new;
-                            // Actualizar SQLite local
-                            await SyncService.upsertLocalReminder(db, remote, this.currentUserId!);
+                            const previousLocal = await db.getFirstAsync<any>(
+                                'SELECT due_date_ms, snooze_until_ms, status, notification_ids, shared_role, shared_owner_name FROM reminders WHERE id = ?',
+                                [remote.id]
+                            );
 
-                            // Si se marcó como completado por otro usuario, cancelar alarma local
-                            if (remote.status === 'completed') {
+                            let sharedMeta: { sharedRole?: 'viewer' | 'editor' | null; sharedOwnerName?: string | null } | undefined;
+                            if (remote.user_id && remote.user_id !== this.currentUserId && !previousLocal?.shared_role) {
                                 try {
-                                    const notifIds = remote.notification_ids ? JSON.parse(remote.notification_ids) : undefined;
-                                    await NotificationService.cancelNotificationsForReminder(remote.id, notifIds);
-                                } catch (e) {
-                                    // Silenciar
-                                }
+                                    const [{ data: collab }, { data: prof }, { data: act }] = await Promise.all([
+                                        supabase
+                                            .from('collaborations')
+                                            .select('role')
+                                            .eq('target_type', 'reminder')
+                                            .eq('target_id', remote.id)
+                                            .eq('member_id', this.currentUserId!)
+                                            .maybeSingle(),
+                                        supabase.from('profiles').select('email').eq('id', remote.user_id).maybeSingle(),
+                                        supabase
+                                            .from('collaboration_activity')
+                                            .select('actor_name')
+                                            .eq('actor_id', remote.user_id)
+                                            .not('actor_name', 'is', null)
+                                            .order('created_at', { ascending: false })
+                                            .limit(1)
+                                            .maybeSingle(),
+                                    ]);
+                                    let ownerName = act?.actor_name?.trim();
+                                    if (ownerName && ownerName.includes('@')) {
+                                        const prefix = ownerName.split('@')[0];
+                                        ownerName = prefix ? prefix.charAt(0).toUpperCase() + prefix.slice(1) : undefined;
+                                    }
+                                    if (!ownerName && prof?.email && prof.email.includes('@')) {
+                                        const prefix = prof.email.split('@')[0];
+                                        ownerName = prefix ? prefix.charAt(0).toUpperCase() + prefix.slice(1) : undefined;
+                                    }
+                                    sharedMeta = {
+                                        sharedRole: collab?.role === 'editor' ? 'editor' : 'viewer',
+                                        sharedOwnerName: ownerName || null,
+                                    };
+                                } catch {}
+                            }
+
+                            // Actualizar SQLite local
+                            await SyncService.upsertLocalReminder(db, remote, this.currentUserId!, sharedMeta);
+
+                            const isCompletedOrDeleted = remote.status === 'completed' || remote.deleted === 1;
+                            const isSnoozeChanged =
+                                previousLocal &&
+                                remote.snooze_until_ms !== previousLocal.snooze_until_ms;
+                            const isRescheduled =
+                                previousLocal &&
+                                Number(remote.due_date_ms) > Number(previousLocal.due_date_ms || 0);
+
+                            // Cancelar alarma local si se completó, eliminó, pospuso o reprogramó (recurrente)
+                            if (isCompletedOrDeleted || isSnoozeChanged || isRescheduled) {
+                                try {
+                                    const oldIds = previousLocal?.notification_ids
+                                        ? JSON.parse(previousLocal.notification_ids)
+                                        : remote.notification_ids
+                                          ? JSON.parse(remote.notification_ids)
+                                          : undefined;
+                                    await NotificationService.cancelNotificationsForReminder(remote.id, oldIds);
+                                } catch {}
+                            }
+
+                            // Reprogramar notificaciones locales si está pendiente y su fecha futura cambió o es nuevo
+                            const shouldSchedule =
+                                remote.status === 'pending' &&
+                                remote.deleted !== 1 &&
+                                Number(remote.due_date_ms) > Date.now() &&
+                                (payload.eventType === 'INSERT' ||
+                                    !previousLocal ||
+                                    Number(remote.due_date_ms) !== Number(previousLocal.due_date_ms || 0));
+
+                            if (shouldSchedule) {
+                                try {
+                                    const enrichedLocal = await db.getFirstAsync<any>('SELECT * FROM reminders WHERE id = ?', [remote.id]);
+                                    if (enrichedLocal) {
+                                        const soundSettings = useStore.getState().soundSettings;
+                                        const newNotifIds = await NotificationService.scheduleReminderNotification(enrichedLocal, soundSettings);
+                                        await db.runAsync(
+                                            'UPDATE reminders SET notification_ids = ? WHERE id = ?',
+                                            [JSON.stringify(newNotifIds), remote.id]
+                                        );
+                                    }
+                                } catch {}
                             }
 
                             // Refrescar store de Zustand en memoria (UI instantánea)
@@ -146,9 +223,13 @@ class RealtimeServiceManager {
                 'broadcast',
                 { event: 'THEME_CHANGED' },
                 ({ payload }) => {
-                    if (payload?.accentTheme) {
-                        console.log(`[RealtimeService] 🎨 Tema de acento recibido por Realtime: ${payload.accentTheme}`);
-                        useStore.getState().setAccentTheme(payload.accentTheme, true);
+                    if (isValidAccentTheme(payload?.accentTheme)) {
+                        if (payload.accentTheme !== useStore.getState().accentTheme) {
+                            console.log(`[RealtimeService] 🎨 Tema de acento recibido por Realtime: ${payload.accentTheme}`);
+                            useStore.getState().setAccentTheme(payload.accentTheme, true);
+                        }
+                    } else if (payload?.accentTheme !== undefined) {
+                        console.warn(`[RealtimeService] Tema de acento inválido recibido: ${payload.accentTheme}`);
                     }
                 }
             )
@@ -159,7 +240,9 @@ class RealtimeServiceManager {
                     if (payload?.settings) {
                         console.log('[RealtimeService] ⚙️ Ajustes recibidos desde la Web por Realtime');
                         const s = payload.settings;
-                        if (s.accentTheme) useStore.getState().setAccentTheme(s.accentTheme, true);
+                        if (isValidAccentTheme(s.accentTheme) && s.accentTheme !== useStore.getState().accentTheme) {
+                            useStore.getState().setAccentTheme(s.accentTheme, true);
+                        }
                         if (s.theme) useStore.getState().setTheme(s.theme);
                         if (s.defaultControlLevel) useStore.getState().setDefaultControlLevel(normalizeControlLevel(s.defaultControlLevel));
                         if (s.userName) useStore.getState().setUserName(s.userName);
@@ -167,7 +250,17 @@ class RealtimeServiceManager {
                     }
                 }
             )
-            // ─── 6. CIERRE DE SESIÓN REMOTO (REVOCACIÓN DE DISPOSITIVO) ───
+            // ─── 6. MODO ENFOQUE (POMODORO) BIDIRECCIONAL ──────────────
+            .on(
+                'broadcast',
+                { event: 'POMODORO_SYNC' },
+                async ({ payload }) => {
+                    if (payload) {
+                        await usePomodoroStore.getState().applyRemoteState(payload as Partial<PomodoroSyncPayload>);
+                    }
+                }
+            )
+            // ─── 7. CIERRE DE SESIÓN REMOTO (REVOCACIÓN DE DISPOSITIVO) ───
             .on(
                 'broadcast',
                 { event: 'FORCE_SIGNOUT_DEVICE' },
@@ -213,10 +306,31 @@ class RealtimeServiceManager {
     }
 
     /**
+     * Emite el estado del Modo Enfoque (Pomodoro) a la Web y demás dispositivos conectados.
+     */
+    broadcastPomodoro(payload: PomodoroSyncPayload) {
+        if (!this.channel) return;
+        this.channel.send({
+            type: 'broadcast',
+            event: 'POMODORO_SYNC',
+            payload,
+        }).catch((err) => {
+            console.warn('[RealtimeService] Error enviando broadcast de Pomodoro:', err);
+        });
+    }
+
+    /**
      * Emite un cambio de color de acento inmediatamente por el WebSocket abierto.
      */
     broadcastTheme(accentTheme: string) {
-        if (!this.channel) return;
+        if (!isValidAccentTheme(accentTheme)) {
+            console.warn('[RealtimeService] Intento de broadcast con accentTheme inválido:', accentTheme);
+            return;
+        }
+        if (!this.channel) {
+            console.warn('[RealtimeService] Canal Realtime no activo; no se pudo emitir THEME_CHANGED');
+            return;
+        }
         this.channel.send({
             type: 'broadcast',
             event: 'THEME_CHANGED',

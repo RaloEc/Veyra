@@ -6,12 +6,19 @@ import { AIError } from '../lib/ai/types';
 import { detectIsEditIntent } from '../lib/ai/utils/intentDetector';
 import { looksLikeBirthday } from '../utils/birthdayDetector';
 
+export interface QuickAddChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+}
+
 export interface UseAIQuickAddReturn {
   isLoading: boolean;
   proposal: AIActionProposal | null;
   error: string | null;
   successMessage: string | null;
-  processPrompt: (text: string) => Promise<void>;
+  chatMessages: QuickAddChatMessage[];
+  processPrompt: (text: string) => Promise<AIActionProposal | null>;
   processEditPrompt: (text: string) => Promise<AIActionProposal | null>;
   processAudioPrompt: (base64Audio: string, mimeType?: string) => Promise<AIActionProposal | null>;
   processMediaPrompt: (
@@ -22,6 +29,7 @@ export interface UseAIQuickAddReturn {
   confirmProposal: () => Promise<boolean>;
   cancelProposal: () => void;
   clearMessages: () => void;
+  clearChat: () => void;
   updateProposalData: (updater: (prevData: any) => any) => void;
   toggleBatchItem: (itemId: string) => void;
   updateBatchItemData: (itemId: string, updater: (prevData: any) => any) => void;
@@ -72,7 +80,26 @@ export function useAIQuickAdd(): UseAIQuickAddReturn {
   const [proposal, setProposal] = useState<AIActionProposal | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [chatMessages, setChatMessages] = useState<QuickAddChatMessage[]>([]);
+  const chatMessagesRef = useRef<QuickAddChatMessage[]>([]);
   const currentRequestIdRef = useRef<number>(0);
+
+  const appendClarifyTurn = useCallback((userText: string, assistantQuestion: string) => {
+    setChatMessages((prev) => {
+      const next: QuickAddChatMessage[] = [
+        ...prev,
+        { id: `user_${Date.now()}`, role: 'user', text: userText },
+        { id: `assistant_${Date.now() + 1}`, role: 'assistant', text: assistantQuestion },
+      ];
+      chatMessagesRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const clearChat = useCallback(() => {
+    chatMessagesRef.current = [];
+    setChatMessages([]);
+  }, []);
 
   const processEditPrompt = useCallback(async (text: string): Promise<AIActionProposal | null> => {
     const reqId = ++currentRequestIdRef.current;
@@ -106,11 +133,10 @@ export function useAIQuickAdd(): UseAIQuickAddReturn {
     }
   }, []);
 
-  const processPrompt = useCallback(async (text: string) => {
+  const processPrompt = useCallback(async (text: string): Promise<AIActionProposal | null> => {
     // Si la orden empieza con palabras clave de edición/modificación, derivar automáticamente a parseEdit
     if (detectIsEditIntent(text)) {
-      await processEditPrompt(text);
-      return;
+      return await processEditPrompt(text);
     }
 
     const reqId = ++currentRequestIdRef.current;
@@ -119,8 +145,10 @@ export function useAIQuickAdd(): UseAIQuickAddReturn {
     setSuccessMessage(null);
 
     try {
-      let result = await aiService.parseQuickAdd(text);
-      if (currentRequestIdRef.current !== reqId) return;
+      let result = await aiService.parseQuickAdd(text, {
+        conversationHistory: chatMessagesRef.current,
+      });
+      if (currentRequestIdRef.current !== reqId) return null;
 
       // Si detecta cumpleaños/aniversario y hay fecha, proponer Evento de todo el día anual
       if (result.action === 'create_reminder' && result.data && (looksLikeBirthday(result.data.title) || looksLikeBirthday(text))) {
@@ -140,22 +168,25 @@ export function useAIQuickAdd(): UseAIQuickAddReturn {
         setError(result.reason || 'No pudimos interpretar una acción clara. Intenta reformularlo.');
         setProposal(null);
       } else if (result.action === 'clarify') {
-        setError(result.question);
+        appendClarifyTurn(text.trim(), result.question);
         setProposal(null);
       } else {
+        clearChat();
         setProposal(result);
       }
+      return result;
     } catch (err: any) {
-      if (currentRequestIdRef.current !== reqId) return;
+      if (currentRequestIdRef.current !== reqId) return null;
       const aiErr = err as AIError;
       setError(formatSafeErrorMessage(aiErr.userMessage || err.message, 'Error al conectar con el servicio de IA. Intenta de nuevo.'));
       setProposal(null);
+      return null;
     } finally {
       if (currentRequestIdRef.current === reqId) {
         setIsLoading(false);
       }
     }
-  }, [processEditPrompt]);
+  }, [processEditPrompt, appendClarifyTurn, clearChat]);
 
   const processAudioPrompt = useCallback(async (base64Audio: string, mimeType = 'audio/m4a') => {
     const reqId = ++currentRequestIdRef.current;
@@ -164,15 +195,18 @@ export function useAIQuickAdd(): UseAIQuickAddReturn {
     setSuccessMessage(null);
 
     try {
-      const result = await aiService.parseQuickAddAudio(base64Audio, mimeType);
+      const result = await aiService.parseQuickAddAudio(base64Audio, mimeType, {
+        conversationHistory: chatMessagesRef.current,
+      });
       if (currentRequestIdRef.current !== reqId) return null;
       if (result.action === 'unknown') {
         setError(result.reason || 'No pudimos interpretar el audio. Intenta hablar más claro o escribirlo.');
         setProposal(null);
       } else if (result.action === 'clarify') {
-        setError(result.question);
+        appendClarifyTurn('🎤 Audio de voz', result.question);
         setProposal(null);
       } else {
+        clearChat();
         setProposal(result);
       }
       return result;
@@ -187,7 +221,7 @@ export function useAIQuickAdd(): UseAIQuickAddReturn {
         setIsLoading(false);
       }
     }
-  }, []);
+  }, [appendClarifyTurn, clearChat]);
 
   const processMediaPrompt = useCallback(
     async (
@@ -201,15 +235,18 @@ export function useAIQuickAdd(): UseAIQuickAddReturn {
       setSuccessMessage(null);
 
       try {
-        const result = await aiService.parseQuickAddMedia(media, mimeType, userHint);
+        const result = await aiService.parseQuickAddMedia(media, mimeType, userHint, {
+          conversationHistory: chatMessagesRef.current,
+        });
         if (currentRequestIdRef.current !== reqId) return null;
         if (result.action === 'unknown') {
           setError(result.reason || 'No se pudo interpretar el archivo adjunto. Intenta con una imagen más nítida.');
           setProposal(null);
         } else if (result.action === 'clarify') {
-          setError(result.question);
+          appendClarifyTurn(userHint?.trim() || '📎 Archivo adjunto', result.question);
           setProposal(null);
         } else {
+          clearChat();
           setProposal(result);
         }
         return result;
@@ -225,7 +262,7 @@ export function useAIQuickAdd(): UseAIQuickAddReturn {
         }
       }
     },
-    []
+    [appendClarifyTurn, clearChat]
   );
 
   const confirmProposal = useCallback(async (): Promise<boolean> => {
@@ -393,7 +430,8 @@ export function useAIQuickAdd(): UseAIQuickAddReturn {
     setIsLoading(false);
     setProposal(null);
     setError(null);
-  }, []);
+    clearChat();
+  }, [clearChat]);
 
   const clearMessages = useCallback(() => {
     setError(null);
@@ -449,6 +487,7 @@ export function useAIQuickAdd(): UseAIQuickAddReturn {
     proposal,
     error,
     successMessage,
+    chatMessages,
     processPrompt,
     processEditPrompt,
     processAudioPrompt,
@@ -456,6 +495,7 @@ export function useAIQuickAdd(): UseAIQuickAddReturn {
     confirmProposal,
     cancelProposal,
     clearMessages,
+    clearChat,
     updateProposalData,
     toggleBatchItem,
     updateBatchItemData,

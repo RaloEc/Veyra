@@ -25,9 +25,10 @@ interface NotifyPayload {
   targetId: string;
   actorId: string;
   actorName: string;
-  action: 'completed' | 'uncompleted' | 'edited' | 'added' | 'deleted';
+  action: 'completed' | 'uncompleted' | 'snoozed' | 'edited' | 'added' | 'deleted';
   itemTitle: string;
   details?: string;
+  skipActivityLog?: boolean;
 }
 
 serve(async (req: Request) => {
@@ -42,7 +43,7 @@ serve(async (req: Request) => {
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
     const payload: NotifyPayload = await req.json();
-    const { targetType, targetId, actorId, actorName, action, itemTitle, details } = payload;
+    const { targetType, targetId, actorId, actorName, action, itemTitle, details, skipActivityLog } = payload;
 
     if (!targetType || !targetId || !actorId) {
       return new Response(JSON.stringify({ error: 'Missing required parameters' }), {
@@ -64,7 +65,7 @@ serve(async (req: Request) => {
 
     const allCollabs = directCollabs ? [...directCollabs] : [];
 
-    // Si el ítem no tiene colaboración directa pero es una nota o recordatorio, verificar si su carpeta está compartida
+    // Si el ítem no tiene colaboración directa pero es una nota, verificar si su carpeta está compartida
     if (targetType === 'note') {
       const { data: noteData } = await supabase
         .from('notes')
@@ -83,24 +84,6 @@ serve(async (req: Request) => {
           allCollabs.push(...folderCollabs);
         }
       }
-    } else if (targetType === 'reminder') {
-      const { data: remData } = await supabase
-        .from('reminders')
-        .select('folder_id')
-        .eq('id', targetId)
-        .maybeSingle();
-
-      if (remData?.folder_id) {
-        const { data: folderCollabs } = await supabase
-          .from('collaborations')
-          .select('owner_id, member_id')
-          .eq('target_type', 'folder')
-          .eq('target_id', remData.folder_id);
-
-        if (folderCollabs) {
-          allCollabs.push(...folderCollabs);
-        }
-      }
     }
 
     // 2. Extraer destinatarios únicos excluyendo al autor de la acción
@@ -113,15 +96,18 @@ serve(async (req: Request) => {
     candidateIds.delete(actorId);
     const recipientIds = Array.from(candidateIds);
 
-    // 3. Registrar siempre la actividad en el log de auditoría
-    await supabase.from('collaboration_activity').insert({
-      target_type: targetType,
-      target_id: targetId,
-      actor_id: actorId,
-      actor_name: actorName || 'Un colaborador',
-      action,
-      details: details || null,
-    });
+    // 3. Registrar la actividad en el log de auditoría (si el cliente no la registró ya)
+    if (!skipActivityLog) {
+      await supabase.from('collaboration_activity').insert({
+        target_type: targetType,
+        target_id: targetId,
+        actor_id: actorId,
+        actor_name: actorName || 'Un colaborador',
+        action,
+        item_title: itemTitle || null,
+        details: details || null,
+      });
+    }
 
     if (recipientIds.length === 0) {
       return new Response(JSON.stringify({ success: true, message: 'No recipients to notify' }), {
@@ -141,6 +127,9 @@ serve(async (req: Request) => {
         break;
       case 'uncompleted':
         bodyText = `${name} reactivó: "${title}" 🔄`;
+        break;
+      case 'snoozed':
+        bodyText = details ? `${name} pospuso "${title}" (${details}) ⏰` : `${name} pospuso: "${title}" ⏰`;
         break;
       case 'edited': {
         let editSummary = '';

@@ -128,6 +128,12 @@ export const ActivityHistoryModal: React.FC<ActivityHistoryModalProps> = ({
                     color: accent.primary,
                     icon: <RotateCcw size={13} color={accent.primary as any} />,
                 };
+            case 'snoozed':
+                return {
+                    label: language === 'es' ? 'Pospuesto' : 'Snoozed',
+                    color: '#F59E0B',
+                    icon: <Clock size={13} color="#F59E0B" />,
+                };
             case 'edited':
                 return {
                     label: language === 'es' ? 'Editado' : 'Edited',

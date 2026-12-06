@@ -16,6 +16,7 @@ import { useStore } from '../src/store/useStore';
 import { useNotesStore } from '../src/store/useNotesStore';
 import { useFoldersStore } from '../src/store/useFoldersStore';
 import { useEventsStore } from '../src/store/useEventsStore';
+import { usePomodoroStore } from '../src/store/usePomodoroStore';
 import { View, Platform, BackHandler, useColorScheme, ActivityIndicator, AppState } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '../src/lib/supabase';
@@ -29,12 +30,13 @@ import { updateTodayWidget } from '../src/widgets/widgetUpdater';
 import '../src/lib/i18n';
 import i18n from 'i18next';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { VEYRA_TOKENS } from '../src/theme/tokens';
+import { KURALY_TOKENS } from '../src/theme/tokens';
 import { useResolvedTheme } from '../src/theme/useResolvedTheme';
 import { ErrorBoundary } from '../src/components/ErrorBoundary';
 import { RealtimeService } from '../src/services/realtimeService';
 import * as Linking from 'expo-linking';
 import { APP_NOTE_FONTS_MAP } from '../src/constants/noteFonts';
+import { KuralyLogo } from '../src/components/ui/KuralyLogo';
 
 const BACKGROUND_FETCH_TASK = 'background-reminder-check';
 const BACKGROUND_NOTIFICATION_TASK = 'background-notification-handler';
@@ -50,6 +52,8 @@ TaskManager.defineTask(BACKGROUND_NOTIFICATION_TASK, async ({ data, error }: any
         if (notifData?.type === 'dismiss' && notifData?.reminderId) {
             console.log('[BackgroundTask] 🛑 Descartando notificación de fondo para:', notifData.reminderId);
             await NotificationService.cancelNotificationsForReminder(notifData.reminderId);
+        } else if (notifData?.type === 'pomodoro_sync' && notifData?.pomodoro) {
+            await usePomodoroStore.getState().applyRemoteState(notifData.pomodoro);
         }
     } catch (e) {
         console.warn('[BackgroundTask] Excepción en background notification task:', e);
@@ -82,18 +86,21 @@ function AppShell({ theme, isAmoled }: { theme: 'dark' | 'light'; isAmoled: bool
                 if (typeof (NavigationBar as any).setHidden === 'function') {
                     (NavigationBar as any).setHidden(false);
                 }
-                if (isAmoled && typeof (NavigationBar as any).setBackgroundColorAsync === 'function') {
-                    (NavigationBar as any).setBackgroundColorAsync('#000000').catch(() => { });
+                if (typeof (NavigationBar as any).setBackgroundColorAsync === 'function') {
+                    const navColor = isAmoled
+                        ? KURALY_TOKENS.colors.amoled.navBar
+                        : (theme === 'dark' ? KURALY_TOKENS.colors.dark.navBar : KURALY_TOKENS.colors.light.navBar);
+                    (NavigationBar as any).setBackgroundColorAsync(navColor).catch(() => { });
                 }
             } catch (err) {
                 console.warn('[NavigationBar] Failed to set navigation bar style:', err);
             }
         }
-    }, [navBarStyle, isAmoled]);
+    }, [navBarStyle, isAmoled, theme]);
 
     const mainBg = isAmoled
-        ? VEYRA_TOKENS.colors.amoled.bg
-        : (theme === 'dark' ? VEYRA_TOKENS.colors.dark.bg : VEYRA_TOKENS.colors.light.bg);
+        ? KURALY_TOKENS.colors.amoled.bg
+        : (theme === 'dark' ? KURALY_TOKENS.colors.dark.bg : KURALY_TOKENS.colors.light.bg);
 
     return (
         <View style={{ flex: 1, backgroundColor: mainBg }}>
@@ -392,6 +399,7 @@ export default function RootLayout() {
                     useNotesStore.getState().loadNotes(),
                     useFoldersStore.getState().loadFolders(),
                     useEventsStore.getState().loadAllEvents(),
+                    usePomodoroStore.getState().hydrate(),
                 ]).catch(() => { });
 
                 // Inicializar notificaciones y migraciones en segundo plano sin bloquear el arranque visual
@@ -433,7 +441,7 @@ export default function RootLayout() {
                         .catch(err => console.warn('[Widget] Startup sync error:', err));
                     WidgetService.syncTheme(
                         useStore.getState().theme || 'system',
-                        useStore.getState().accentTheme || 'blue',
+                        useStore.getState().accentTheme || 'teal',
                         useStore.getState().amoledEnabled ?? false
                     ).catch(() => { });
                     WidgetService.syncAccessibility(
@@ -694,11 +702,12 @@ export default function RootLayout() {
 
     if (!isAppReady) {
         const splashBg = isAmoled
-            ? VEYRA_TOKENS.colors.amoled.bg
-            : (resolvedTheme === 'dark' ? VEYRA_TOKENS.colors.dark.bg : VEYRA_TOKENS.colors.light.bg);
+            ? KURALY_TOKENS.colors.amoled.bg
+            : (resolvedTheme === 'dark' ? KURALY_TOKENS.colors.dark.bg : KURALY_TOKENS.colors.light.bg);
         return (
             <View style={{ flex: 1, backgroundColor: splashBg, justifyContent: 'center', alignItems: 'center' }}>
-                <ActivityIndicator size="large" color="#3B82F6" />
+                <KuralyLogo size={52} style={{ marginBottom: 20 }} />
+                <ActivityIndicator size="large" color={isDark ? '#2DD4BF' : '#0D9488'} />
                 <StatusBar style={isDark ? 'light' : 'dark'} />
             </View>
         );

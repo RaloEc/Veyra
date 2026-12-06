@@ -3,6 +3,7 @@ import {
   View,
   Text,
   TextInput,
+  ScrollView,
   TouchableOpacity,
   ActivityIndicator,
   StyleSheet,
@@ -10,7 +11,7 @@ import {
   Keyboard,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Sparkles, Check, X, Bell, Calendar, FileText, AlertCircle } from '@tamagui/lucide-icons';
+import { Sparkles, Check, X, Bell, Calendar, FileText, AlertCircle, RotateCcw } from '@tamagui/lucide-icons';
 import { useAIQuickAdd } from '../../hooks/useAIQuickAdd';
 import { useStore } from '../../store/useStore';
 import { ReminderIntent, EventIntent, NoteIntent } from '../../lib/ai/schemas';
@@ -31,16 +32,21 @@ export const AIQuickAdd: React.FC<AIQuickAddProps> = ({ onSuccess, onDismiss }) 
     proposal,
     error,
     successMessage,
+    chatMessages,
     processPrompt,
     confirmProposal,
     cancelProposal,
     clearMessages,
+    clearChat,
   } = useAIQuickAdd();
 
   const handleSend = async () => {
     if (!inputPrompt.trim() || isLoading) return;
     Keyboard.dismiss();
-    await processPrompt(inputPrompt);
+    const res = await processPrompt(inputPrompt);
+    if (res?.action === 'clarify') {
+      setInputPrompt('');
+    }
   };
 
   const handleConfirm = async () => {
@@ -140,6 +146,51 @@ export const AIQuickAdd: React.FC<AIQuickAddProps> = ({ onSuccess, onDismiss }) 
 
   return (
     <View style={[styles.container, isDark ? styles.containerDark : styles.containerLight]}>
+      {/* Mini-chat contextual para aclaraciones de Kuraly (arriba del input) */}
+      {chatMessages.length > 0 && !proposal && (
+        <View style={styles.chatContainer}>
+          <View style={styles.chatHeader}>
+            <TouchableOpacity
+              onPress={() => {
+                clearChat();
+                clearMessages();
+              }}
+              style={styles.chatResetBtn}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <RotateCcw size={11} color="#9CA3AF" />
+              <Text style={styles.chatResetText}>Reiniciar</Text>
+            </TouchableOpacity>
+          </View>
+          <ScrollView style={styles.chatScroll} contentContainerStyle={styles.chatScrollContent} nestedScrollEnabled>
+            {chatMessages.map((msg) => (
+              <View
+                key={msg.id}
+                style={[
+                  styles.chatBubbleWrap,
+                  msg.role === 'user' ? styles.chatBubbleWrapUser : styles.chatBubbleWrapAssistant,
+                ]}
+              >
+                <View
+                  style={[
+                    styles.chatBubble,
+                    msg.role === 'user'
+                      ? styles.chatBubbleUser
+                      : isDark
+                        ? styles.chatBubbleAssistantDark
+                        : styles.chatBubbleAssistantLight,
+                  ]}
+                >
+                  <Text style={[styles.chatBubbleText, isDark ? styles.textDark : styles.textLight]}>
+                    {msg.text}
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+
       {/* Barra de entrada de lenguaje natural */}
       <View style={[styles.inputRow, isDark ? styles.inputRowDark : styles.inputRowLight]}>
         <Sparkles size={20} color="#8B5CF6" style={styles.sparkleIcon} />
@@ -151,6 +202,7 @@ export const AIQuickAdd: React.FC<AIQuickAddProps> = ({ onSuccess, onDismiss }) 
           onChangeText={setInputPrompt}
           onSubmitEditing={handleSend}
           returnKeyType="send"
+          multiline={true}
           editable={!isLoading && !proposal}
         />
         {isLoading ? (
@@ -241,6 +293,69 @@ const styles = StyleSheet.create({
   },
   loadingSpinner: {
     marginLeft: 8,
+  },
+  chatContainer: {
+    marginBottom: 10,
+    paddingHorizontal: 2,
+    paddingVertical: 2,
+  },
+  chatHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    marginBottom: 6,
+  },
+  chatResetBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  chatResetText: {
+    fontSize: 11,
+    color: '#9CA3AF',
+  },
+  chatScroll: {
+    maxHeight: 200,
+  },
+  chatScrollContent: {
+    gap: 6,
+  },
+  chatBubbleWrap: {
+    flexDirection: 'row',
+  },
+  chatBubbleWrapUser: {
+    justifyContent: 'flex-end',
+  },
+  chatBubbleWrapAssistant: {
+    justifyContent: 'flex-start',
+  },
+  chatBubble: {
+    maxWidth: '86%',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+  },
+  chatBubbleUser: {
+    backgroundColor: 'rgba(139,92,246,0.16)',
+    borderColor: 'rgba(139,92,246,0.32)',
+    borderRadius: 14,
+    borderTopRightRadius: 4,
+  },
+  chatBubbleAssistantDark: {
+    backgroundColor: '#13131F',
+    borderColor: '#2D3748',
+    borderRadius: 14,
+    borderTopLeftRadius: 4,
+  },
+  chatBubbleAssistantLight: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E2E8F0',
+    borderRadius: 14,
+    borderTopLeftRadius: 4,
+  },
+  chatBubbleText: {
+    fontSize: 12.5,
+    lineHeight: 17,
   },
   proposalContainer: {
     marginTop: 12,

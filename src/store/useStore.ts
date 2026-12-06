@@ -13,7 +13,12 @@ import { TagService, registerTagsChangedListener } from '../services/TagService'
 import { supabase } from '../lib/supabase';
 import { parseRepeatRule, getNextRecurrenceDate } from '../utils/recurrence';
 import { Reminder, ControlLevel, ReminderStatus, Tag, normalizeControlLevel } from '../types/db';
-import { AccentTheme } from '../theme/accentColors';
+import { AccentTheme, isValidAccentTheme } from '../theme/accentColors';
+
+let lastLocalAccentChangeAt = 0;
+export function getLastLocalAccentChangeAt() {
+    return lastLocalAccentChangeAt;
+}
 import { defaultLanguage } from '../lib/i18n';
 
 const externalStoreReloaders: Array<() => Promise<any>> = [];
@@ -218,49 +223,89 @@ export const useStore = create<AppState>()(
 
             markAsCompleted: async (id) => {
                 try {
-                    // Limpiar inmediatamente notificaciones de la barra (tanto nativas como de expo)
-                    await NotificationService.cancelNotificationsForReminder(id);
-
                     let reminder = get().reminders.find(r => r.id === id);
                     if (!reminder) {
                         reminder = await ReminderService.getReminderById(id) || undefined;
                     }
                     if (!reminder) return;
+                    if (reminder.is_shared === 1 && reminder.shared_role === 'viewer') return;
 
-                    await ReminderService.markAsCompleted(id);
-                    await ComplianceService.logEvent(id, 'completed');
+                    // Limpiar inmediatamente notificaciones de la barra (tanto nativas como de expo)
+                    const storedIds = safeParseArray(reminder.notification_ids);
+                    await NotificationService.cancelNotificationsForReminder(id, storedIds);
 
-                    if (reminder && (reminder.is_shared === 1 || reminder.shared_owner_id)) {
-                        CollaborationService.notifyChange({
-                            targetType: 'reminder',
-                            targetId: reminder.id,
-                            action: 'completed',
-                            itemTitle: reminder.title,
-                        });
-                    }
-
-                    // Handle recurrence: create next occurrence
+                    let nextDate: number | null = null;
                     if (reminder.repeat_rule) {
                         const rule = parseRepeatRule(reminder.repeat_rule);
                         if (rule) {
-                            const nextDate = getNextRecurrenceDate(reminder.due_date_ms, rule);
-                            if (nextDate) {
-                                const userId = get().session?.user?.id || 'local_user';
-                                const nextReminder = await ReminderService.createReminder(
-                                    reminder.title,
-                                    nextDate,
-                                    reminder.control_level,
-                                    userId,
-                                    reminder.description,
-                                    reminder.repeat_rule,
-                                    reminder.attachments,
-                                    reminder.links
-                                );
-                                const notifIds = await NotificationService.scheduleReminderNotification(nextReminder, get().soundSettings);
-                                if (notifIds.length > 0) {
-                                    await ReminderService.updateReminder(nextReminder.id, { notification_ids: JSON.stringify(notifIds) });
+                            nextDate = getNextRecurrenceDate(reminder.due_date_ms, rule);
+                        }
+                    }
+
+                    const isCollaborative =
+                        reminder.is_shared === 1 ||
+                        Boolean(reminder.shared_owner_id) ||
+                        (await CollaborationService.hasCollaborators('reminder', id));
+
+                    if (nextDate) {
+                        let resetSubtasksJson: string | undefined;
+                        if (reminder.subtasks) {
+                            try {
+                                const parsed = JSON.parse(reminder.subtasks);
+                                if (Array.isArray(parsed) && parsed.length > 0) {
+                                    resetSubtasksJson = JSON.stringify(
+                                        parsed.map((st: any) => ({ ...st, completed: false }))
+                                    );
                                 }
-                            }
+                            } catch {}
+                        }
+
+                        const rescheduledReminder: Reminder = {
+                            ...reminder,
+                            due_date_ms: nextDate,
+                            snooze_until_ms: undefined,
+                            status: 'pending',
+                            retry_count: 0,
+                            next_attempt_ms: nextDate,
+                            ...(resetSubtasksJson !== undefined ? { subtasks: resetSubtasksJson } : {}),
+                        };
+
+                        const notifIds = await NotificationService.scheduleReminderNotification(
+                            rescheduledReminder,
+                            get().soundSettings
+                        );
+
+                        await ReminderService.updateReminder(id, {
+                            due_date_ms: nextDate,
+                            snooze_until_ms: null as any,
+                            status: 'pending',
+                            retry_count: 0,
+                            next_attempt_ms: nextDate,
+                            notification_ids: JSON.stringify(notifIds),
+                            ...(resetSubtasksJson !== undefined ? { subtasks: resetSubtasksJson } : {}),
+                        });
+                        await ComplianceService.logEvent(id, 'completed');
+
+                        if (isCollaborative) {
+                            CollaborationService.notifyChange({
+                                targetType: 'reminder',
+                                targetId: reminder.id,
+                                action: 'completed',
+                                itemTitle: reminder.title,
+                                details: 'Completó la toma y reprogramó la siguiente ocurrencia',
+                            });
+                        }
+                    } else {
+                        await ReminderService.markAsCompleted(id);
+                        await ComplianceService.logEvent(id, 'completed');
+
+                        if (isCollaborative) {
+                            CollaborationService.notifyChange({
+                                targetType: 'reminder',
+                                targetId: reminder.id,
+                                action: 'completed',
+                                itemTitle: reminder.title,
+                            });
                         }
                     }
 
@@ -276,13 +321,19 @@ export const useStore = create<AppState>()(
 
             markRemindersAsCompleted: async (ids) => {
                 try {
-                    const idsSet = new Set(ids);
+                    const editableIds = ids.filter(id => {
+                        const r = get().reminders.find(rem => rem.id === id);
+                        return !(r && r.is_shared === 1 && r.shared_role === 'viewer');
+                    });
+                    if (editableIds.length === 0) return;
+
+                    const idsSet = new Set(editableIds);
                     // Optimistic update
                     set(state => ({
                         reminders: state.reminders.map(r => idsSet.has(r.id) ? { ...r, status: 'completed', last_modified_ms: Date.now() } : r)
                     }));
 
-                    for (const id of ids) {
+                    for (const id of editableIds) {
                         const reminder = get().reminders.find(r => r.id === id);
                         if (reminder) {
                             const storedIds = safeParseArray(reminder.notification_ids);
@@ -304,10 +355,17 @@ export const useStore = create<AppState>()(
 
             markAsPending: async (id) => {
                 try {
+                    const existing = get().reminders.find(r => r.id === id) || await ReminderService.getReminderById(id);
+                    if (existing && existing.is_shared === 1 && existing.shared_role === 'viewer') return;
+
                     await ReminderService.updateReminder(id, { status: 'pending', last_modified_ms: Date.now() });
                     const reminder = await ReminderService.getReminderById(id);
                     if (reminder) {
-                        if (reminder.is_shared === 1 || reminder.shared_owner_id) {
+                        const isCollaborative =
+                            reminder.is_shared === 1 ||
+                            Boolean(reminder.shared_owner_id) ||
+                            (await CollaborationService.hasCollaborators('reminder', id));
+                        if (isCollaborative) {
                             CollaborationService.notifyChange({
                                 targetType: 'reminder',
                                 targetId: reminder.id,
@@ -332,19 +390,31 @@ export const useStore = create<AppState>()(
 
             updateReminder: async (id, updates, tagNames) => {
                 try {
+                    const reminder = get().reminders.find(r => r.id === id) || await ReminderService.getReminderById(id) || undefined;
+                    if (reminder && reminder.is_shared === 1 && reminder.shared_role === 'viewer') return;
+
                     await ReminderService.updateReminder(id, updates);
                     if (tagNames !== undefined) {
                         await TagService.setTagsForItem('reminder', id, tagNames);
                     }
-                    const reminder = get().reminders.find(r => r.id === id);
 
                     if (reminder) {
-                        if (reminder.is_shared === 1 || reminder.shared_owner_id) {
+                        const isCollaborative =
+                            reminder.is_shared === 1 ||
+                            Boolean(reminder.shared_owner_id) ||
+                            (await CollaborationService.hasCollaborators('reminder', id));
+                        if (isCollaborative) {
+                            const changed: string[] = [];
+                            if (updates.title !== undefined && updates.title !== reminder.title) changed.push('título');
+                            if (updates.due_date_ms !== undefined && updates.due_date_ms !== reminder.due_date_ms) changed.push('fecha/hora');
+                            if (updates.control_level !== undefined && updates.control_level !== reminder.control_level) changed.push('nivel de alerta');
+                            if (updates.subtasks !== undefined) changed.push('subtareas');
                             CollaborationService.notifyChange({
                                 targetType: 'reminder',
                                 targetId: reminder.id,
                                 action: 'edited',
                                 itemTitle: updates.title || reminder.title,
+                                details: changed.length > 0 ? `Cambió: ${changed.join(', ')}` : undefined,
                             });
                         }
                         // Always cancel old notifications when updating critical fields
@@ -379,6 +449,7 @@ export const useStore = create<AppState>()(
                         inHistory = true;
                     }
                     if (!reminder || !reminder.subtasks) return;
+                    if (reminder.is_shared === 1 && reminder.shared_role === 'viewer') return;
 
                     const list = JSON.parse(reminder.subtasks);
                     if (!Array.isArray(list)) return;
@@ -404,6 +475,7 @@ export const useStore = create<AppState>()(
             deleteReminder: async (id) => {
                 try {
                     const reminder = get().reminders.find(r => r.id === id);
+                    if (reminder && reminder.is_shared === 1 && reminder.shared_role === 'viewer') return;
                     const storedIds = safeParseArray(reminder?.notification_ids);
 
                     // Optimistic update: retirar inmediatamente de la lista para fluidez total
@@ -415,13 +487,19 @@ export const useStore = create<AppState>()(
                     await ReminderService.deleteReminder(id);
                     await ComplianceService.logEvent(id, 'failed');
 
-                    if (reminder && (reminder.is_shared === 1 || reminder.shared_owner_id)) {
-                        CollaborationService.notifyChange({
-                            targetType: 'reminder',
-                            targetId: reminder.id,
-                            action: 'deleted',
-                            itemTitle: reminder.title,
-                        });
+                    if (reminder) {
+                        const isCollaborative =
+                            reminder.is_shared === 1 ||
+                            Boolean(reminder.shared_owner_id) ||
+                            (await CollaborationService.hasCollaborators('reminder', id));
+                        if (isCollaborative) {
+                            CollaborationService.notifyChange({
+                                targetType: 'reminder',
+                                targetId: reminder.id,
+                                action: 'deleted',
+                                itemTitle: reminder.title,
+                            });
+                        }
                     }
                     await get().loadReminders();
                     if (get().session?.user?.id && get().cloudSyncEnabled) {
@@ -437,6 +515,7 @@ export const useStore = create<AppState>()(
                 try {
                     for (const id of ids) {
                         const reminder = get().reminders.find(r => r.id === id);
+                        if (reminder && reminder.is_shared === 1 && reminder.shared_role === 'viewer') continue;
                         const storedIds = safeParseArray(reminder?.notification_ids);
                         await NotificationService.cancelNotificationsForReminder(id, storedIds);
                         await ReminderService.deleteReminder(id);
@@ -629,6 +708,7 @@ export const useStore = create<AppState>()(
                         await NotificationService.cancelNotificationsForReminder(id);
                         return;
                     }
+                    if (reminder.is_shared === 1 && reminder.shared_role === 'viewer') return;
 
                     const newTime = Date.now() + (minutes * 60 * 1000);
                     const storedIds = safeParseArray(reminder.notification_ids);
@@ -644,6 +724,19 @@ export const useStore = create<AppState>()(
                     });
 
                     await ComplianceService.logEvent(id, isMassSnooze ? 'mass_snooze' : 'snoozed');
+                    const isCollaborative =
+                        reminder.is_shared === 1 ||
+                        Boolean(reminder.shared_owner_id) ||
+                        (await CollaborationService.hasCollaborators('reminder', id));
+                    if (isCollaborative) {
+                        CollaborationService.notifyChange({
+                            targetType: 'reminder',
+                            targetId: reminder.id,
+                            action: 'snoozed',
+                            itemTitle: reminder.title,
+                            details: `Pospuso ${minutes} min`,
+                        });
+                    }
                     await get().loadReminders();
                     if (get().session?.user?.id && get().cloudSyncEnabled) {
                         get().triggerSync();
@@ -663,7 +756,7 @@ export const useStore = create<AppState>()(
 
                     for (const id of ids) {
                         const reminder = get().reminders.find(r => r.id === id);
-                        if (reminder) {
+                        if (reminder && !(reminder.is_shared === 1 && reminder.shared_role === 'viewer')) {
                             const storedIds = safeParseArray(reminder.notification_ids);
                             await NotificationService.cancelNotificationsForReminder(id, storedIds);
                             const updatedReminder = { ...reminder, due_date_ms: newTime, status: 'pending' as ReminderStatus };
@@ -779,8 +872,19 @@ export const useStore = create<AppState>()(
             },
             language: defaultLanguage,
             setLanguage: (lang: string) => set({ language: lang }),
-            accentTheme: 'blue' as AccentTheme,
+            accentTheme: 'teal' as AccentTheme,
             setAccentTheme: (accentTheme: AccentTheme, isFromRemote?: boolean) => {
+                if (!isValidAccentTheme(accentTheme)) {
+                    console.warn('[Accent] Ignoring invalid accentTheme:', accentTheme);
+                    return;
+                }
+                if (isFromRemote) {
+                    if (Date.now() - lastLocalAccentChangeAt < 2500) {
+                        return;
+                    }
+                } else {
+                    lastLocalAccentChangeAt = Date.now();
+                }
                 set({ accentTheme });
                 updateWidgetTheme(get().theme || 'system', accentTheme, get().amoledEnabled).catch(() => { });
                 if (isFromRemote) return;
@@ -788,7 +892,7 @@ export const useStore = create<AppState>()(
                 // Emitir broadcast instantáneo en vivo (WebSockets) hacia la Web
                 import('../services/realtimeService').then(({ RealtimeService }) => {
                     RealtimeService.broadcastTheme(accentTheme);
-                }).catch(() => {});
+                }).catch((e) => console.warn('[Accent] Could not broadcast theme change:', e));
 
                 const session = get().session;
                 if (session?.user?.id) {
