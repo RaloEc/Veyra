@@ -164,6 +164,44 @@ serve(async (req: Request) => {
       return list;
     };
 
+    const userMobileTokensCache = new Map<string, string[]>();
+    const getUserMobileTokens = async (userId: string): Promise<string[]> => {
+      if (userMobileTokensCache.has(userId)) return userMobileTokensCache.get(userId)!;
+      const { data: rows } = await supabase
+        .from('push_tokens')
+        .select('token')
+        .eq('user_id', userId);
+      const tokens = (rows || []).map((r: { token?: string }) => r.token).filter(Boolean) as string[];
+      userMobileTokensCache.set(userId, tokens);
+      return tokens;
+    };
+
+    const sendMobilePush = async (
+      tokens: string[],
+      payload: { title: string; body: string; data: Record<string, unknown>; priority?: string; sound?: string }
+    ): Promise<number> => {
+      if (tokens.length === 0) return 0;
+      const messages = tokens.map((to) => ({
+        to,
+        title: payload.title,
+        body: payload.body,
+        data: payload.data,
+        priority: payload.priority || 'high',
+        sound: payload.sound || 'default',
+      }));
+      try {
+        const res = await fetch('https://exp.host/--/api/v2/push/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(messages),
+        });
+        return res.ok ? messages.length : 0;
+      } catch (e) {
+        console.warn('[dispatch-reminders] Mobile Expo push error:', e);
+        return 0;
+      }
+    };
+
     const sendPushToSubs = async (
       subs: Array<{ id: string; endpoint: string; p256dh: string; auth: string }>,
       payloadStr: string
@@ -280,7 +318,8 @@ serve(async (req: Request) => {
         if (existingDelivery) continue;
 
         const subs = await getUserSubs(recipient.userId);
-        if (subs.length === 0) continue;
+        const mobileTokens = await getUserMobileTokens(recipient.userId);
+        if (subs.length === 0 && mobileTokens.length === 0) continue;
 
         const recipientSettings = await getUserSettings(recipient.userId);
         const effectiveLevel = recipient.role === 'viewer' ? 'normal' : level;
@@ -323,8 +362,21 @@ serve(async (req: Request) => {
           ...(actionToken ? { actionToken } : {}),
         });
 
-        const sent = await sendPushToSubs(subs, pushPayload);
-        dispatchedCount += sent;
+        const sent = subs.length > 0 ? await sendPushToSubs(subs, pushPayload) : 0;
+        let mobileSent = 0;
+        if (mobileTokens.length > 0 && (attemptType === 'due' || attemptType === 'critical_1')) {
+          mobileSent = await sendMobilePush(mobileTokens, {
+            title: `${titlePrefix}${ownerPrefix}${rem.title}`,
+            body: rem.description || (isSharedRecipient && isMedical ? 'Recordatorio médico pendiente de confirmación' : 'Recordatorio de Veyra'),
+            data: {
+              reminderId: rem.id,
+              url: `kuraly://confirm/${rem.id}`,
+            },
+            priority: 'high',
+            sound: isQuiet ? undefined : 'default',
+          });
+        }
+        dispatchedCount += sent + mobileSent;
 
         await supabase.from('notification_deliveries').insert({
           reminder_id: rem.id,
@@ -403,8 +455,21 @@ serve(async (req: Request) => {
           silent: isQuiet,
         });
 
-        const sent = await sendPushToSubs(subs, pushPayload);
-        dispatchedCount += sent;
+        const sent = subs.length > 0 ? await sendPushToSubs(subs, pushPayload) : 0;
+        let mobileSent = 0;
+        if (mobileTokens.length > 0 && (attemptType === 'due' || attemptType === 'critical_1')) {
+          mobileSent = await sendMobilePush(mobileTokens, {
+            title: `${titlePrefix}${ownerPrefix}${rem.title}`,
+            body: rem.description || (isSharedRecipient && isMedical ? 'Recordatorio médico pendiente de confirmación' : 'Recordatorio de Veyra'),
+            data: {
+              reminderId: rem.id,
+              url: `kuraly://confirm/${rem.id}`,
+            },
+            priority: 'high',
+            sound: isQuiet ? undefined : 'default',
+          });
+        }
+        dispatchedCount += sent + mobileSent;
 
         await supabase.from('event_notification_deliveries').insert({
           event_id: ev.id,

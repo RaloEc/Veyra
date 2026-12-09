@@ -18,7 +18,7 @@ const ALLOWED_MODELS = new Set([
 ]);
 
 const RATE_LIMIT_WINDOW_SECONDS = 300; // 5 minutos
-const RATE_LIMIT_MAX_REQUESTS = 30;
+const RATE_LIMIT_MAX_REQUESTS = 60; // Protección anti-burst; la cuota real se controla por créditos diarios/mensuales
 
 function sanitizeAiString(val: string): string {
   return val
@@ -88,7 +88,18 @@ serve(async (req: Request) => {
       });
     }
 
-    // 2. Rate limiting persistente en PostgreSQL por user_id (últimos 5 minutos)
+    // 2. Lectura y validación del Payload (nunca registrar prompt, context ni respuestas crudas en logs)
+    const body = await req.json();
+    const { action, model = 'gemini-2.5-flash', input, systemPrompt, timezone, isFullDocEdit } = body ?? {};
+
+    if (!input) {
+      return new Response(JSON.stringify({ error: 'Missing input payload' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // 3. Rate limiting anti-burst + consumo atómico de créditos por plan en PostgreSQL
     const adminClient = createClient(supabaseUrl, supabaseServiceKey, {
       auth: { persistSession: false },
     });
@@ -105,21 +116,64 @@ serve(async (req: Request) => {
       });
     }
     if (!withinLimit) {
-      return new Response(JSON.stringify({ error: 'Rate limit exceeded. Please try again in a few minutes.' }), {
-        status: 429,
+      return new Response(
+        JSON.stringify({ error: 'Too many requests in a short window. Please wait a moment.', code: 'RATE_LIMITED' }),
+        {
+          status: 429,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        },
+      );
+    }
+
+    const isMultimodal = action === 'generateMultimodal';
+    const detectedFullDocEdit =
+      !isMultimodal &&
+      (Boolean(isFullDocEdit) ||
+        (typeof input?.text === 'string' && input.text.includes('HTML actual completo del documento')));
+    const creditCost = isMultimodal ? 4 : detectedFullDocEdit ? 3 : 1;
+    const safeTimezone = typeof timezone === 'string' && timezone.trim() ? timezone.trim() : 'UTC';
+
+    const { data: creditRes, error: creditErr } = await adminClient.rpc('rpc_consume_ai_credits', {
+      p_user_id: user.id,
+      p_cost: creditCost,
+      p_is_multimodal: isMultimodal,
+      p_is_full_doc_edit: detectedFullDocEdit,
+      p_timezone: safeTimezone,
+    });
+
+    if (creditErr) {
+      console.error('[AI] Credit quota RPC error:', creditErr.code || 'unknown');
+      return new Response(JSON.stringify({ error: 'AI quota check unavailable' }), {
+        status: 503,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    // 3. Lectura y validación del Payload (nunca registrar prompt, context ni respuestas crudas en logs)
-    const body = await req.json();
-    const { action, model = 'gemini-2.5-flash', input, systemPrompt } = body ?? {};
+    if (!creditRes?.allowed) {
+      const code = String(creditRes?.code || 'AI_QUOTA_EXCEEDED');
+      const status = code === 'PRO_REQUIRED' ? 403 : 429;
+      const errorMessage =
+        code === 'PRO_REQUIRED'
+          ? 'La edición completa de documentos con IA requiere Veyra Pro.'
+          : code === 'AI_MULTIMODAL_LIMIT'
+            ? 'Has alcanzado el límite mensual de análisis multimodal del plan Free.'
+            : creditRes?.period === 'monthly'
+              ? 'Has alcanzado el límite mensual de créditos de IA de tu plan.'
+              : 'Has alcanzado el límite diario de créditos de IA de tu plan.';
 
-    if (!input) {
-      return new Response(JSON.stringify({ error: 'Missing input payload' }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return new Response(
+        JSON.stringify({
+          error: errorMessage,
+          code,
+          reason: creditRes?.reason ?? null,
+          period: creditRes?.period ?? null,
+          usage: creditRes ?? null,
+        }),
+        {
+          status,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        },
+      );
     }
 
     const requestedModel = typeof model === 'string' && ALLOWED_MODELS.has(model)
@@ -183,7 +237,7 @@ serve(async (req: Request) => {
         console.warn('[AI] Failed to parse structured JSON response');
       }
 
-      return new Response(JSON.stringify({ structured: parsed }), {
+      return new Response(JSON.stringify({ structured: parsed, usage: creditRes }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
@@ -235,7 +289,7 @@ serve(async (req: Request) => {
         parsed = { rawText: sanitizeAiString(textResponse) };
       }
 
-      return new Response(JSON.stringify({ structured: parsed }), {
+      return new Response(JSON.stringify({ structured: parsed, usage: creditRes }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
@@ -248,7 +302,7 @@ serve(async (req: Request) => {
     });
 
     const result = await geminiModel.generateContent(input.text || '');
-    return new Response(JSON.stringify({ text: sanitizeAiString(result.response.text()) }), {
+    return new Response(JSON.stringify({ text: sanitizeAiString(result.response.text()), usage: creditRes }), {
       status: 200,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });

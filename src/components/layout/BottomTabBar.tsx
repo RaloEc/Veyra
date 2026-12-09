@@ -196,6 +196,7 @@ function BottomTabBarComponent() {
     const setMainActiveTab = useStore(state => state.setMainActiveTab);
     const session = useStore(state => state.session);
     const userName = useStore(state => state.userName);
+    const userAvatar = useStore(state => state.userAvatar);
     const isSyncing = useStore(state => state.isSyncing);
     const syncError = useStore(state => state.syncError);
 
@@ -225,6 +226,7 @@ function BottomTabBarComponent() {
         : t('menu.profiles.default', { defaultValue: 'Usuario' });
 
     const avatarUrl = session?.user?.user_metadata?.avatar_url;
+    const avatarEmoji = userAvatar || (session?.user?.user_metadata as any)?.avatar_emoji;
 
     // Dot de estado de sincronización en el avatar
     const avatarDotColor = useMemo(() => {
@@ -857,7 +859,7 @@ function BottomTabBarComponent() {
 
         // Alto
         const shareCardHeight = Math.min(screenHeight - bottomOffset - 36, 400);
-        const menuCardHeight = Math.min(screenHeight - bottomOffset - 36, session ? 334 : 310);
+        const menuCardHeight = Math.min(screenHeight - bottomOffset - 36, 236);
         const folderCardHeight = Math.min(screenHeight - bottomOffset - 36, 410);
         const heightCreate = interpolate(pCreate, [0, 1], [56, createHeightShared.value], Extrapolation.CLAMP);
         const heightSel = interpolate(pSel, [0, 1], [heightCreate, 108], Extrapolation.CLAMP);
@@ -2989,7 +2991,20 @@ function BottomTabBarComponent() {
                                 />
                                 <Animated.View style={avatarAnimatedStyle}>
                                     <View style={styles.tabAvatarWrap}>
-                                        {avatarUrl ? (
+                                        {avatarEmoji ? (
+                                            <View
+                                                style={[
+                                                    styles.tabAvatarFallback,
+                                                    {
+                                                        backgroundColor: isAvatarActive
+                                                            ? accent.primary
+                                                            : (isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)'),
+                                                    },
+                                                ]}
+                                            >
+                                                <Text style={{ fontSize: 13 }}>{avatarEmoji}</Text>
+                                            </View>
+                                        ) : avatarUrl ? (
                                             <RNImage source={{ uri: avatarUrl }} style={styles.tabAvatarImg} />
                                         ) : (
                                             <View

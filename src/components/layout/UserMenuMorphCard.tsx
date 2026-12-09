@@ -11,11 +11,9 @@ import {
 import { useRouter, usePathname } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import {
-    ChevronLeft,
+    X,
     ChevronRight,
     Settings,
-    BarChart3,
-    LogOut,
     LogIn,
     Crown,
     Cloud,
@@ -32,9 +30,8 @@ interface UserMenuMorphCardProps {
 }
 
 /**
- * UserMenuMorphCard — Menú de usuario rediseñado y optimizado para el dock flotante.
- * Proporciona acceso rápido al perfil, sincronización, estadísticas y ajustes en un
- * contenedor ergonómico sin scroll ni espacios vacíos.
+ * UserMenuMorphCard — Menú de usuario flat y compacto para el dock flotante.
+ * Reorganiza perfil, estado de sincronización y accesos rápidos sin bordes pesados.
  */
 export function UserMenuMorphCard({ onClose }: UserMenuMorphCardProps) {
     const router = useRouter();
@@ -44,14 +41,15 @@ export function UserMenuMorphCard({ onClose }: UserMenuMorphCardProps) {
 
     const session = useStore(state => state.session);
     const userName = useStore(state => state.userName);
+    const userAvatar = useStore(state => state.userAvatar);
     const isPremium = useStore(state => state.isPremium);
     const isSyncing = useStore(state => state.isSyncing);
     const lastSyncTime = useStore(state => state.lastSyncTime);
     const syncError = useStore(state => state.syncError);
     const triggerSync = useStore(state => state.triggerSync);
     const language = useStore(state => state.language);
-    const signOut = useStore(state => state.signOut);
 
+    const isEs = language === 'es';
     const spinAnim = useRef(new Animated.Value(0)).current;
 
     useEffect(() => {
@@ -92,6 +90,19 @@ export function UserMenuMorphCard({ onClose }: UserMenuMorphCardProps) {
         : t('menu.profiles.default', { defaultValue: 'Usuario' });
 
     const avatarUrl = session?.user?.user_metadata?.avatar_url;
+    const avatarEmoji = userAvatar || (session?.user?.user_metadata as any)?.avatar_emoji;
+
+    const syncLabel = useMemo(() => {
+        if (isSyncing) return isEs ? 'Sincronizando...' : 'Syncing...';
+        if (syncError) return isEs ? 'Error al sincronizar' : 'Sync error';
+        if (!lastSyncTime) return isEs ? 'Sincronizado' : 'Synced';
+
+        const diffMin = Math.floor((Date.now() - lastSyncTime) / 60000);
+        if (diffMin < 1) return isEs ? 'Sincronizado ahora' : 'Synced just now';
+        if (diffMin < 60) return isEs ? `Sincronizado hace ${diffMin}m` : `Synced ${diffMin}m ago`;
+        const diffHours = Math.floor(diffMin / 60);
+        return isEs ? `Sincronizado hace ${diffHours}h` : `Synced ${diffHours}h ago`;
+    }, [isSyncing, syncError, lastSyncTime, isEs]);
 
     const handleNavigate = (route: string) => {
         onClose();
@@ -105,84 +116,61 @@ export function UserMenuMorphCard({ onClose }: UserMenuMorphCardProps) {
         }, 180);
     };
 
-    const handleLogout = async () => {
-        onClose();
-        setTimeout(async () => {
-            await signOut();
-        }, 180);
-    };
+    const flatSurface = isDark ? 'rgba(255, 255, 255, 0.055)' : 'rgba(0, 0, 0, 0.038)';
+    const flatSurfaceSubtle = isDark ? 'rgba(255, 255, 255, 0.035)' : 'rgba(0, 0, 0, 0.025)';
 
-    const menuItems = useMemo(() => [
+    const quickActions = useMemo(() => [
         {
             icon: Users,
             label: t('menu.join_code', { defaultValue: 'Unirse con código' }),
             route: '/join',
             color: '#8B5CF6',
-            bg: isDark ? 'rgba(139, 92, 246, 0.16)' : 'rgba(139, 92, 246, 0.12)',
-        },
-        {
-            icon: BarChart3,
-            label: t('menu.stats', { defaultValue: 'Estadísticas' }),
-            route: '/stats',
-            color: '#3B82F6',
-            bg: isDark ? 'rgba(59, 130, 246, 0.16)' : 'rgba(59, 130, 246, 0.12)',
+            iconBg: isDark ? 'rgba(139, 92, 246, 0.18)' : 'rgba(139, 92, 246, 0.12)',
         },
         {
             icon: Settings,
             label: t('menu.settings', { defaultValue: 'Ajustes' }),
             route: '/settings',
             color: '#64748B',
-            bg: isDark ? 'rgba(100, 116, 139, 0.16)' : 'rgba(100, 116, 139, 0.12)',
+            iconBg: isDark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(100, 116, 139, 0.12)',
         },
     ], [t, isDark]);
 
     return (
         <View style={styles.cardContainer}>
-            {/* 1. Barra de cabecera con botón Atrás y título */}
+            {/* 1. Cabecera mínima flat */}
             <View style={styles.headerRow}>
+                <Text style={[styles.headerTitle, { color: colors.textMuted }]}>
+                    {isEs ? 'MI CUENTA' : 'MY ACCOUNT'}
+                </Text>
+
                 <TouchableOpacity
                     onPress={onClose}
-                    style={[
-                        styles.backButton,
-                        { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)' },
-                    ]}
+                    style={[styles.closeButton, { backgroundColor: flatSurface }]}
                     activeOpacity={0.7}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
-                    <ChevronLeft size={16} color={colors.textPrimary as any} strokeWidth={2.6} />
-                    <Text style={[styles.backButtonText, { color: colors.textPrimary }]}>
-                        {language === 'es' ? 'Atrás' : 'Back'}
-                    </Text>
+                    <X size={15} color={colors.textSecondary as any} strokeWidth={2.4} />
                 </TouchableOpacity>
-
-                <Text style={[styles.headerTitle, { color: colors.textSecondary }]}>
-                    {language === 'es' ? 'Mi cuenta' : 'My Account'}
-                </Text>
-
-                <View style={styles.headerSpacer} />
             </View>
 
-            {/* 2. Tarjeta de Perfil Integrada con Avatar y Sincronización */}
+            {/* 2. Identidad y acceso directo al perfil */}
             <TouchableOpacity
                 activeOpacity={0.75}
                 onPress={() => handleNavigate('/profile')}
-                style={[
-                    styles.profileCard,
-                    {
-                        backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(0, 0, 0, 0.025)',
-                        borderColor: isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(0, 0, 0, 0.045)',
-                    },
-                ]}
+                style={[styles.profileRow, { backgroundColor: flatSurface }]}
             >
-                <View style={[styles.avatarBox, { backgroundColor: accent.primary }]}>
-                    {avatarUrl ? (
+                <View style={[styles.avatarBox, { backgroundColor: avatarEmoji ? (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.06)') : accent.primary }]}>
+                    {avatarEmoji ? (
+                        <Text style={{ fontSize: 20 }}>{avatarEmoji}</Text>
+                    ) : avatarUrl ? (
                         <Image source={{ uri: avatarUrl }} style={styles.avatarImg} />
                     ) : cleanUserName ? (
                         <Text style={styles.avatarInitial}>
                             {cleanUserName.charAt(0).toUpperCase()}
                         </Text>
                     ) : (
-                        <UserIcon size={18} color="#FFFFFF" strokeWidth={2.4} />
+                        <UserIcon size={19} color="#FFFFFF" strokeWidth={2.4} />
                     )}
                 </View>
 
@@ -203,168 +191,148 @@ export function UserMenuMorphCard({ onClose }: UserMenuMorphCardProps) {
                     </View>
 
                     {session ? (
-                        <View style={styles.syncStatusRow}>
-                            <View
-                                style={[
-                                    styles.syncDot,
-                                    { backgroundColor: isSyncing ? '#3B82F6' : syncError ? '#EF4444' : '#10B981' },
-                                ]}
-                            />
-                            <Text
-                                style={[styles.emailText, { color: colors.textSecondary }]}
-                                numberOfLines={1}
-                            >
-                                {session.user?.email}
-                            </Text>
-                        </View>
+                        <Text
+                            style={[styles.subtitleText, { color: colors.textSecondary }]}
+                            numberOfLines={1}
+                        >
+                            {session.user?.email}
+                        </Text>
                     ) : (
                         <View style={styles.localModeRow}>
-                            <Cloud size={11} color={colors.textMuted} />
-                            <Text style={[styles.emailText, { color: colors.textMuted }]}>
+                            <Cloud size={11} color={colors.textMuted as any} />
+                            <Text style={[styles.subtitleText, { color: colors.textMuted }]}>
                                 {t('menu.local_account', { defaultValue: 'Modo local' })}
                             </Text>
                         </View>
                     )}
                 </View>
 
-                <View style={styles.profileRightCol}>
-                    {session && (
-                        <TouchableOpacity
-                            disabled={isSyncing}
-                            onPress={(e) => {
-                                e.stopPropagation();
-                                triggerSync();
-                            }}
-                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                            style={[
-                                styles.syncIconButton,
-                                {
-                                    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.04)',
-                                    borderColor: colors.borderSubtle,
-                                },
-                            ]}
-                            activeOpacity={0.6}
-                        >
-                            <Animated.View style={{ transform: [{ rotate: isSyncing ? spin : '0deg' }] }}>
-                                <RefreshCw
-                                    size={12}
-                                    color={(isSyncing ? accent.primary : colors.textMuted) as any}
-                                />
-                            </Animated.View>
-                        </TouchableOpacity>
-                    )}
-                    <ChevronRight size={15} color={colors.textMuted as any} />
+                <View style={styles.profileActionHint}>
+                    <Text style={[styles.profileActionText, { color: colors.textMuted }]}>
+                        {isEs ? 'Perfil' : 'Profile'}
+                    </Text>
+                    <ChevronRight size={14} color={colors.textMuted as any} />
                 </View>
             </TouchableOpacity>
 
-            {/* 3. Grupo de Accesos Rápidos (Estilo unificado One UI) */}
-            <View
-                style={[
-                    styles.groupedMenuCard,
-                    {
-                        backgroundColor: isDark ? 'rgba(255, 255, 255, 0.035)' : 'rgba(0, 0, 0, 0.02)',
-                        borderColor: isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(0, 0, 0, 0.045)',
-                    },
-                ]}
-            >
-                {menuItems.map((item, index) => {
+            {/* 3. Barra de estado de sincronización o acceso a iniciar sesión */}
+            {session ? (
+                <View style={[styles.syncStrip, { backgroundColor: flatSurfaceSubtle }]}>
+                    <View style={styles.syncStatusLeft}>
+                        <View
+                            style={[
+                                styles.syncDot,
+                                {
+                                    backgroundColor: isSyncing
+                                        ? '#3B82F6'
+                                        : syncError
+                                        ? '#EF4444'
+                                        : '#10B981',
+                                },
+                            ]}
+                        />
+                        <Text
+                            style={[
+                                styles.syncStatusText,
+                                { color: syncError ? '#EF4444' : colors.textSecondary },
+                            ]}
+                            numberOfLines={1}
+                        >
+                            {syncLabel}
+                        </Text>
+                    </View>
+
+                    <TouchableOpacity
+                        disabled={isSyncing}
+                        onPress={() => triggerSync()}
+                        activeOpacity={0.7}
+                        style={[styles.syncPillButton, { backgroundColor: flatSurface }]}
+                    >
+                        <Animated.View style={{ transform: [{ rotate: isSyncing ? spin : '0deg' }] }}>
+                            <RefreshCw
+                                size={12}
+                                color={(isSyncing ? accent.primary : colors.textSecondary) as any}
+                            />
+                        </Animated.View>
+                        <Text
+                            style={[
+                                styles.syncPillText,
+                                { color: isSyncing ? accent.primary : colors.textPrimary },
+                            ]}
+                        >
+                            {isEs ? 'Sincronizar' : 'Sync'}
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+            ) : (
+                <TouchableOpacity
+                    activeOpacity={0.75}
+                    onPress={() => handleNavigate('/login')}
+                    style={[
+                        styles.loginStrip,
+                        { backgroundColor: `${accent.primary}15` },
+                    ]}
+                >
+                    <View style={styles.syncStatusLeft}>
+                        <LogIn size={14} color={accent.primary as any} />
+                        <Text style={[styles.loginText, { color: accent.primary }]}>
+                            {t('menu.login', { defaultValue: 'Iniciar sesión' })}
+                        </Text>
+                    </View>
+                    <ChevronRight size={14} color={accent.primary as any} />
+                </TouchableOpacity>
+            )}
+
+            {/* 4. Accesos rápidos en grilla flat de 2 columnas */}
+            <View style={styles.actionsGrid}>
+                {quickActions.map((item) => {
                     const Icon = item.icon;
                     const isActive = pathname === item.route;
-                    const isLast = index === menuItems.length - 1;
 
                     return (
-                        <React.Fragment key={item.route}>
-                            <TouchableOpacity
-                                activeOpacity={0.65}
-                                onPress={() => handleNavigate(item.route)}
+                        <TouchableOpacity
+                            key={item.route}
+                            activeOpacity={0.7}
+                            onPress={() => handleNavigate(item.route)}
+                            style={[
+                                styles.actionTile,
+                                {
+                                    backgroundColor: isActive
+                                        ? `${accent.primary}18`
+                                        : flatSurface,
+                                },
+                            ]}
+                        >
+                            <View
                                 style={[
-                                    styles.groupRow,
-                                    isActive && {
-                                        backgroundColor: isDark
-                                            ? 'rgba(255, 255, 255, 0.07)'
-                                            : 'rgba(0, 0, 0, 0.04)',
+                                    styles.tileIconBadge,
+                                    {
+                                        backgroundColor: isActive
+                                            ? `${accent.primary}22`
+                                            : item.iconBg,
                                     },
                                 ]}
                             >
-                                <View style={styles.actionLeft}>
-                                    <View style={[styles.iconCircle, { backgroundColor: item.bg }]}>
-                                        <Icon size={15} color={(isActive ? accent.primary : item.color) as any} />
-                                    </View>
-                                    <Text
-                                        style={[
-                                            styles.actionLabel,
-                                            {
-                                                color: isActive ? accent.primary : colors.textPrimary,
-                                                fontWeight: isActive ? '700' : '600',
-                                            },
-                                        ]}
-                                        numberOfLines={1}
-                                    >
-                                        {item.label}
-                                    </Text>
-                                </View>
-
-                                <ChevronRight size={14} color={colors.textMuted as any} />
-                            </TouchableOpacity>
-
-                            {!isLast && (
-                                <View
-                                    style={[
-                                        styles.groupDivider,
-                                        { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)' },
-                                    ]}
+                                <Icon
+                                    size={16}
+                                    color={(isActive ? accent.primary : item.color) as any}
                                 />
-                            )}
-                        </React.Fragment>
+                            </View>
+                            <Text
+                                style={[
+                                    styles.tileLabel,
+                                    {
+                                        color: isActive ? accent.primary : colors.textPrimary,
+                                        fontWeight: isActive ? '700' : '600',
+                                    },
+                                ]}
+                                numberOfLines={1}
+                            >
+                                {item.label}
+                            </Text>
+                        </TouchableOpacity>
                     );
                 })}
-            </View>
-
-            {/* 4. Pie de Sesión (Cerrar / Iniciar Sesión) */}
-            <View style={styles.footerWrap}>
-                {session ? (
-                    <TouchableOpacity
-                        activeOpacity={0.7}
-                        onPress={handleLogout}
-                        style={[
-                            styles.logoutBtn,
-                            {
-                                backgroundColor: isDark ? 'rgba(244, 63, 94, 0.08)' : 'rgba(239, 68, 68, 0.06)',
-                                borderColor: isDark ? 'rgba(244, 63, 94, 0.16)' : 'rgba(239, 68, 68, 0.12)',
-                            },
-                        ]}
-                    >
-                        <LogOut size={14} color={isDark ? '#FB7185' : '#EF4444'} />
-                        <Text
-                            style={[
-                                styles.logoutText,
-                                { color: isDark ? '#FB7185' : '#EF4444' },
-                            ]}
-                        >
-                            {t('menu.logout', { defaultValue: 'Cerrar sesión' })}
-                        </Text>
-                    </TouchableOpacity>
-                ) : (
-                    <TouchableOpacity
-                        activeOpacity={0.7}
-                        onPress={() => handleNavigate('/login')}
-                        style={[
-                            styles.loginBtn,
-                            {
-                                backgroundColor: `${accent.primary}12`,
-                                borderColor: `${accent.primary}25`,
-                            },
-                        ]}
-                    >
-                        <View style={styles.loginLeft}>
-                            <LogIn size={15} color={accent.primary as any} />
-                            <Text style={[styles.loginText, { color: accent.primary }]}>
-                                {t('menu.login', { defaultValue: 'Iniciar sesión' })}
-                            </Text>
-                        </View>
-                        <ChevronRight size={14} color={accent.primary as any} />
-                    </TouchableOpacity>
-                )}
             </View>
         </View>
     );
@@ -374,50 +342,40 @@ const styles = StyleSheet.create({
     cardContainer: {
         flex: 1,
         paddingHorizontal: 14,
-        paddingTop: 10,
-        paddingBottom: 10,
-        justifyContent: 'space-between',
+        paddingTop: 12,
+        paddingBottom: 12,
+        gap: 8,
     },
     headerRow: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingBottom: 4,
-    },
-    backButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 3,
-        paddingVertical: 5,
-        paddingHorizontal: 8,
-        borderRadius: 9,
-    },
-    backButtonText: {
-        fontSize: 12.5,
-        fontWeight: '700',
-        letterSpacing: -0.2,
+        paddingHorizontal: 2,
     },
     headerTitle: {
-        fontSize: 13,
-        fontWeight: '600',
-        letterSpacing: -0.2,
+        fontSize: 11,
+        fontWeight: '700',
+        letterSpacing: 0.7,
     },
-    headerSpacer: {
-        width: 54,
+    closeButton: {
+        width: 26,
+        height: 26,
+        borderRadius: 13,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
-    profileCard: {
+    profileRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingVertical: 8,
-        paddingHorizontal: 10,
+        paddingVertical: 10,
+        paddingHorizontal: 12,
         borderRadius: 14,
-        borderWidth: 1,
-        gap: 10,
+        gap: 11,
     },
     avatarBox: {
-        width: 36,
-        height: 36,
-        borderRadius: 18,
+        width: 40,
+        height: 40,
+        borderRadius: 20,
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
@@ -428,7 +386,7 @@ const styles = StyleSheet.create({
     },
     avatarInitial: {
         color: '#FFFFFF',
-        fontSize: 15,
+        fontSize: 16,
         fontWeight: '800',
     },
     profileTextCol: {
@@ -438,34 +396,29 @@ const styles = StyleSheet.create({
     nameRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 5,
+        gap: 6,
     },
     nameText: {
-        fontSize: 14,
+        fontSize: 15,
         fontWeight: '700',
-        letterSpacing: -0.2,
+        letterSpacing: -0.25,
     },
     proBadge: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 2,
         backgroundColor: 'rgba(245, 158, 11, 0.16)',
-        paddingHorizontal: 4,
-        paddingVertical: 1,
-        borderRadius: 4,
+        paddingHorizontal: 5,
+        paddingVertical: 1.5,
+        borderRadius: 5,
     },
     proBadgeText: {
         color: '#F59E0B',
-        fontSize: 8,
+        fontSize: 8.5,
         fontWeight: '900',
     },
-    syncStatusRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-    },
-    emailText: {
-        fontSize: 11,
+    subtitleText: {
+        fontSize: 11.5,
         fontWeight: '500',
     },
     localModeRow: {
@@ -473,93 +426,88 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         gap: 4,
     },
-    syncDot: {
-        width: 5,
-        height: 5,
-        borderRadius: 2.5,
-    },
-    profileRightCol: {
+    profileActionHint: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 6,
+        gap: 2,
     },
-    syncIconButton: {
-        width: 24,
-        height: 24,
-        borderRadius: 12,
-        borderWidth: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
+    profileActionText: {
+        fontSize: 11.5,
+        fontWeight: '600',
     },
-    groupedMenuCard: {
-        borderRadius: 14,
-        borderWidth: 1,
-        overflow: 'hidden',
-    },
-    groupRow: {
+    syncStrip: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingVertical: 8,
-        paddingHorizontal: 10,
-        minHeight: 40,
+        paddingVertical: 7,
+        paddingLeft: 12,
+        paddingRight: 7,
+        borderRadius: 12,
+        gap: 8,
     },
-    groupDivider: {
-        height: StyleSheet.hairlineWidth,
-        marginLeft: 44,
-        marginRight: 10,
-    },
-    actionLeft: {
+    syncStatusLeft: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 9,
+        gap: 7,
         flex: 1,
     },
-    iconCircle: {
-        width: 26,
-        height: 26,
-        borderRadius: 7,
-        alignItems: 'center',
-        justifyContent: 'center',
+    syncDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 3,
     },
-    actionLabel: {
-        fontSize: 13,
-        letterSpacing: -0.15,
+    syncStatusText: {
+        fontSize: 12,
+        fontWeight: '500',
     },
-    footerWrap: {
-        paddingTop: 2,
-    },
-    logoutBtn: {
+    syncPillButton: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'center',
-        gap: 6,
-        height: 36,
-        borderRadius: 10,
-        borderWidth: 1,
+        gap: 5,
+        paddingVertical: 5,
+        paddingHorizontal: 10,
+        borderRadius: 8,
     },
-    logoutText: {
-        fontSize: 12.5,
+    syncPillText: {
+        fontSize: 11.5,
         fontWeight: '600',
-        letterSpacing: -0.1,
     },
-    loginBtn: {
+    loginStrip: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        height: 36,
+        paddingVertical: 10,
         paddingHorizontal: 12,
-        borderRadius: 10,
-        borderWidth: 1,
-    },
-    loginLeft: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
+        borderRadius: 12,
     },
     loginText: {
         fontSize: 12.5,
         fontWeight: '700',
         letterSpacing: -0.1,
+    },
+    actionsGrid: {
+        flexDirection: 'row',
+        gap: 8,
+    },
+    actionTile: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 9,
+        paddingVertical: 11,
+        paddingHorizontal: 11,
+        borderRadius: 13,
+    },
+    tileIconBadge: {
+        width: 28,
+        height: 28,
+        borderRadius: 8,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    tileLabel: {
+        flex: 1,
+        fontSize: 12.5,
+        letterSpacing: -0.2,
     },
 });

@@ -5,6 +5,8 @@ import { getTiptapHtml } from './editor-web/htmlTemplate';
 import { diagLog } from './diagLog';
 import { supabase } from '../lib/supabase';
 import { resolveAttachmentUri } from '../services/attachmentUriResolver';
+import { getClientTimezone, useSubscriptionStore } from '../store/useSubscriptionStore';
+import { toast } from '../lib/toast';
 
 export interface VeyraTiptapEditorRef {
     applyRemoteUpdate: (base64Update: string, origin?: string) => void;
@@ -61,6 +63,10 @@ export interface VeyraTiptapEditorRef {
     setImageSize: (percentage: number) => void;
     deleteImage: () => void;
     setImageAlign: (align: 'left' | 'center' | 'right') => void;
+    setImageWrap: (wrap: 'inline' | 'behind' | 'front') => void;
+    toggleImagePosMode: () => void;
+    stepImageZOrder: (delta: 1 | -1) => void;
+    resetImagePos: () => void;
     setImageCaption: (caption: string) => void;
     toggleCaption: () => void;
     setYoutubeSize: (percentage: number) => void;
@@ -144,7 +150,21 @@ interface VeyraTiptapYjsEditorProps {
     onActivitySnippet?: (snippet: string) => void;
     onActivitySnippetHtml?: (snippetHtml: string) => void;
     onContentRendered?: () => void;
-    onImageClicked?: (url: string, rect?: { x: number; y: number; width: number; height: number; top?: number; bottom?: number; left?: number; right?: number }, attrs?: { width?: number | null; caption?: string | null; textAlign?: string | null }) => void;
+    onImageClicked?: (
+        url: string,
+        rect?: { x: number; y: number; width: number; height: number; top?: number; bottom?: number; left?: number; right?: number },
+        attrs?: {
+            width?: number | null;
+            caption?: string | null;
+            textAlign?: string | null;
+            wrap?: 'inline' | 'square' | 'tight' | 'through' | 'topBottom' | 'behind' | 'front';
+            float?: 'left' | 'right';
+            posMode?: 'paragraph' | 'page';
+            offsetX?: number;
+            offsetY?: number;
+            zOrder?: number;
+        }
+    ) => void;
     onImageDismissed?: () => void;
     onYoutubeClicked?: (videoId: string, rect?: { x: number; y: number; width: number; height: number; top?: number; bottom?: number; left?: number; right?: number }, attrs?: { width?: number | null; textAlign?: string | null; embed?: boolean }) => void;
     onYoutubeDismissed?: () => void;
@@ -584,6 +604,18 @@ export const VeyraTiptapYjsEditor = forwardRef<VeyraTiptapEditorRef, VeyraTiptap
             },
             setImageAlign: (align: 'left' | 'center' | 'right') => {
                 executeInWebView(`window.veyraSetImageAlign && window.veyraSetImageAlign(${JSON.stringify(align)})`);
+            },
+            setImageWrap: (wrap: 'inline' | 'behind' | 'front') => {
+                executeInWebView(`window.veyraSetImageWrap && window.veyraSetImageWrap(${JSON.stringify(wrap)})`);
+            },
+            toggleImagePosMode: () => {
+                executeInWebView(`window.veyraToggleImagePosMode && window.veyraToggleImagePosMode()`);
+            },
+            stepImageZOrder: (delta: 1 | -1) => {
+                executeInWebView(`window.veyraStepImageZOrder && window.veyraStepImageZOrder(${Number(delta)})`);
+            },
+            resetImagePos: () => {
+                executeInWebView(`window.veyraResetImagePos && window.veyraResetImagePos()`);
             },
             setImageCaption: (caption: string) => {
                 executeInWebView(`window.veyraSetImageCaption && window.veyraSetImageCaption(${JSON.stringify(caption)})`);
@@ -1037,11 +1069,21 @@ export const VeyraTiptapYjsEditor = forwardRef<VeyraTiptapEditorRef, VeyraTiptap
                             const { requestId, prompt, context } = data;
                             (async () => {
                                 try {
-                                    const { data: sessionData } = await supabase.auth.getSession();
-                                    const token =
-                                        sessionData?.session?.access_token ||
-                                        process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
-                                        'sb_publishable_5y3OReimX6RP2Tcpl8Ailw_V52PADlk';
+                                    let { data: sessionData } = await supabase.auth.getSession();
+                                    let activeSession = sessionData?.session;
+                                    const expiresAtMs = (activeSession?.expires_at ?? 0) * 1000;
+                                    if (!activeSession?.access_token || (expiresAtMs > 0 && expiresAtMs < Date.now() + 60_000)) {
+                                        const { data: refreshed } = await supabase.auth.refreshSession();
+                                        if (refreshed?.session) {
+                                            activeSession = refreshed.session;
+                                        }
+                                    }
+
+                                    let token = activeSession?.access_token;
+                                    if (!token) {
+                                        throw new Error('Inicia sesión para usar el asistente de IA en notas.');
+                                    }
+
                                     const supabaseUrl =
                                         process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://rrwoompvuggcczggfgiq.supabase.co';
                                     const supabaseAnonKey =
@@ -1075,27 +1117,74 @@ Responde únicamente con el JSON sin bloques de código markdown alrededor.`;
                                         fullPromptText = `Contexto del documento:\n"""\n${context.textBefore.trim()}\n"""\n\nOrden del usuario:\n${prompt}`;
                                     }
 
-                                    const response = await fetch(`${supabaseUrl}/functions/v1/ai`, {
-                                        method: 'POST',
-                                        headers: {
-                                            'Content-Type': 'application/json',
-                                            apikey: supabaseAnonKey,
-                                            Authorization: `Bearer ${token}`,
-                                        },
-                                        body: JSON.stringify({
-                                            action: 'generateStructured',
-                                            model: 'gemini-2.0-flash',
-                                            systemPrompt,
-                                            input: { text: fullPromptText },
-                                        }),
-                                    });
+                                    const callAiEndpoint = (bearerToken: string) =>
+                                        fetch(`${supabaseUrl}/functions/v1/ai`, {
+                                            method: 'POST',
+                                            headers: {
+                                                'Content-Type': 'application/json',
+                                                apikey: supabaseAnonKey,
+                                                Authorization: `Bearer ${bearerToken}`,
+                                            },
+                                            body: JSON.stringify({
+                                                action: 'generateStructured',
+                                                model: 'gemini-2.0-flash',
+                                                systemPrompt,
+                                                timezone: getClientTimezone(),
+                                                input: { text: fullPromptText },
+                                            }),
+                                        });
+
+                                    let response = await callAiEndpoint(token);
+                                    if (response.status === 401) {
+                                        const { data: refreshed } = await supabase.auth.refreshSession();
+                                        const freshToken = refreshed?.session?.access_token;
+                                        if (freshToken && freshToken !== token) {
+                                            token = freshToken;
+                                            response = await callAiEndpoint(token);
+                                        }
+                                    }
 
                                     if (!response.ok) {
                                         const errText = await response.text();
-                                        throw new Error(errText || 'Error en el servicio de IA');
+                                        let errMsg = errText || 'Error en el servicio de IA';
+                                        let errCode: string | undefined;
+                                        let errUsage: any;
+                                        try {
+                                            const parsedErr = JSON.parse(errText);
+                                            if (parsedErr?.error) errMsg = String(parsedErr.error);
+                                            if (typeof parsedErr?.code === 'string') errCode = parsedErr.code;
+                                            if (parsedErr?.usage) errUsage = parsedErr.usage;
+                                        } catch {}
+
+                                        if (
+                                            errCode === 'AI_QUOTA_EXCEEDED' ||
+                                            errCode === 'AI_MULTIMODAL_LIMIT' ||
+                                            errCode === 'PRO_REQUIRED'
+                                        ) {
+                                            const subStore = useSubscriptionStore.getState();
+                                            void subStore.refresh();
+                                            subStore.openUpgradeModal({
+                                                feature: errCode === 'AI_MULTIMODAL_LIMIT' ? 'ai_multimodal' : 'ai_credits',
+                                                title:
+                                                    errCode === 'PRO_REQUIRED'
+                                                        ? 'Edición avanzada con Veyra Pro'
+                                                        : 'Límite de IA alcanzado',
+                                                description: errMsg,
+                                                usageLabel: errUsage?.daily_limit
+                                                    ? `${errUsage.daily_used ?? 0} / ${errUsage.daily_limit} créditos hoy`
+                                                    : undefined,
+                                            });
+                                        }
+                                        throw new Error(errMsg);
                                     }
 
                                     const json = await response.json();
+                                    void useSubscriptionStore.getState().refresh();
+                                    if (json?.usage?.warning_80pct && json?.usage?.tier !== 'pro') {
+                                        toast.info(
+                                            `Has usado ${json.usage.daily_used} de ${json.usage.daily_limit} créditos de IA hoy.`
+                                        );
+                                    }
                                     let parsed = json?.structured;
                                     if (typeof parsed === 'string') {
                                         try {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
     View,
     Text,
@@ -11,6 +11,7 @@ import {
     Modal,
     Vibration,
     BackHandler,
+    AppState,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -45,17 +46,29 @@ import {
     SlidersHorizontal,
     User,
     Link2,
+    Lock,
 } from '@tamagui/lucide-icons';
 import Constants from 'expo-constants';
 
 import { useStore } from '../src/store/useStore';
 import { getSoundName } from '../src/constants/sounds';
-import { ACCENT_OPTIONS } from '../src/theme/accentColors';
+import { ACCENT_OPTIONS, isAccentThemePro } from '../src/theme/accentColors';
 import { useVeyraTheme } from '../src/theme/useVeyraTheme';
 import { VeyraIconButton } from '../src/components/ui/VeyraIconButton';
 import { KuralyLogo } from '../src/components/ui/KuralyLogo';
 import { AlarmPermissionsModal } from '../src/components/settings/AlarmPermissionsModal';
 import { GoogleDriveIntegrationsCard } from '../src/components/settings/GoogleDriveIntegrationsCard';
+import { ProBadge } from '../src/components/subscription/ProBadge';
+import { useSubscriptionStore } from '../src/store/useSubscriptionStore';
+import { NotificationService } from '../src/services/notificationService';
+import { VeyraAlarm } from '../src/services/veyraAlarm';
+import {
+    DEFAULT_ESCALATION_DELAY_MINUTES,
+    ESCALATION_DELAY_OPTIONS_MINUTES,
+    getCachedEscalationDelayMinutes,
+    loadEscalationDelayMinutes,
+    setStoredEscalationDelayMinutes,
+} from '../src/utils/reminderEscalation';
 import { WidgetService } from '../src/services/widgetService';
 import { updateTodayWidget } from '../src/widgets/widgetUpdater';
 import { useNotesStore } from '../src/store/useNotesStore';
@@ -68,11 +81,57 @@ export default function SettingsScreen() {
     const params = useLocalSearchParams<{ section?: string }>();
     const { t } = useTranslation();
 
-    const [currentSection, setCurrentSection] = useState<SettingsSection>(
-        (params.section as SettingsSection) || 'main'
-    );
+    const initialSection: SettingsSection =
+        params.section && params.section !== 'plan'
+            ? (params.section as SettingsSection)
+            : 'main';
+    const [currentSection, setCurrentSection] = useState<SettingsSection>(initialSection);
     const [showAlarmPermissionsModal, setShowAlarmPermissionsModal] = useState(false);
+    const [showAlarmWarrantyBanner, setShowAlarmWarrantyBanner] = useState(false);
     const [showAddWidgetModal, setShowAddWidgetModal] = useState(false);
+
+    const checkAlarmPermissionsStatus = useCallback(async () => {
+        if (Platform.OS !== 'android') {
+            setShowAlarmWarrantyBanner(false);
+            return;
+        }
+        try {
+            const [diag, critical, batteryIgnored] = await Promise.all([
+                NotificationService.getDiagnosticInfo(),
+                NotificationService.checkCriticalAlarmPermissions(),
+                VeyraAlarm.isIgnoringBatteryOptimizations(),
+            ]);
+            const allCompleted =
+                Boolean(diag?.permissionsGranted) &&
+                Boolean(critical?.canExact) &&
+                Boolean(critical?.canFullScreen) &&
+                Boolean(batteryIgnored);
+            setShowAlarmWarrantyBanner(!allCompleted);
+        } catch {
+            // Si falla la comprobación, mantener visible por seguridad
+            setShowAlarmWarrantyBanner(true);
+        }
+    }, []);
+
+    useEffect(() => {
+        void checkAlarmPermissionsStatus();
+        if (Platform.OS !== 'android') return;
+        const sub = AppState.addEventListener('change', (nextState) => {
+            if (nextState === 'active') {
+                void checkAlarmPermissionsStatus();
+            }
+        });
+        return () => sub.remove();
+    }, [checkAlarmPermissionsStatus]);
+    const [escalationDelayMin, setEscalationDelayMin] = useState<number>(() =>
+        getCachedEscalationDelayMinutes()
+    );
+    const subscriptionIsPremium = useSubscriptionStore((s) => s.isPremium);
+    const openUpgradeModal = useSubscriptionStore((s) => s.openUpgradeModal);
+
+    useEffect(() => {
+        void loadEscalationDelayMinutes().then((mins) => setEscalationDelayMin(mins));
+    }, []);
 
     const notes = useNotesStore(state => state.notes);
     const folders = useFoldersStore(state => state.folders);
@@ -270,13 +329,12 @@ export default function SettingsScreen() {
     };
 
     const cardBgStyle = {
-        backgroundColor: isDark ? 'rgba(255, 255, 255, 0.035)' : '#FFFFFF',
-        borderColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.05)',
+        backgroundColor: isDark ? 'rgba(255, 255, 255, 0.045)' : 'rgba(15, 23, 42, 0.035)',
     };
 
     return (
         <SafeAreaView style={[styles.screen, { backgroundColor: colors.bg }]} edges={['top', 'right', 'left']}>
-            {/* Header de navegación contextual */}
+            {/* Header de navegación contextual flat */}
             <View style={styles.navHeader}>
                 <VeyraIconButton
                     variant="ghost"
@@ -284,10 +342,12 @@ export default function SettingsScreen() {
                     icon={<ChevronLeft size={22} color={colors.textPrimary} />}
                     onPress={handleBack}
                 />
-                <Text style={[styles.navHeaderTitle, { color: colors.textPrimary }]} numberOfLines={1}>
-                    {getHeaderTitle()}
-                </Text>
-                <View style={{ width: 40 }} />
+                {currentSection !== 'main' && (
+                    <Text style={[styles.navHeaderSub, { color: colors.textMuted }]} numberOfLines={1}>
+                        {t('settings.title', 'Ajustes')}
+                    </Text>
+                )}
+                <View style={{ width: 36 }} />
             </View>
 
             <ScrollView
@@ -309,21 +369,20 @@ export default function SettingsScreen() {
                 {/* ══════════════════════════════════════════════════════════════ */}
                 {currentSection === 'main' && (
                     <>
-                        {/* Garantía de Alarma y Pantalla de Bloqueo (Android) */}
-                        {Platform.OS === 'android' && (
+                        {/* Garantía de Alarma y Pantalla de Bloqueo (Android — solo si hay pasos pendientes) */}
+                        {Platform.OS === 'android' && showAlarmWarrantyBanner && (
                             <TouchableOpacity
                                 onPress={() => setShowAlarmPermissionsModal(true)}
                                 activeOpacity={0.8}
                                 style={[
                                     styles.warrantyBanner,
                                     {
-                                        backgroundColor: isDark ? 'rgba(239, 68, 68, 0.08)' : 'rgba(239, 68, 68, 0.05)',
-                                        borderColor: isDark ? 'rgba(239, 68, 68, 0.25)' : 'rgba(239, 68, 68, 0.20)',
+                                        backgroundColor: isDark ? 'rgba(239, 68, 68, 0.09)' : 'rgba(239, 68, 68, 0.06)',
                                     },
                                 ]}
                             >
-                                <View style={[styles.warrantyIconCircle, { backgroundColor: 'rgba(239, 68, 68, 0.15)' }]}>
-                                    <ShieldAlert size={20} color="#EF4444" strokeWidth={2.4} />
+                                <View style={[styles.warrantyIconCircle, { backgroundColor: 'rgba(239, 68, 68, 0.14)' }]}>
+                                    <ShieldAlert size={19} color="#EF4444" strokeWidth={2.3} />
                                 </View>
                                 <View style={styles.warrantyTextCol}>
                                     <View style={styles.warrantyTitleRow}>
@@ -332,7 +391,7 @@ export default function SettingsScreen() {
                                         </Text>
                                         <View style={styles.warrantyLiveBadge}>
                                             <Text style={styles.warrantyLiveText}>
-                                                {language === 'es' ? 'IMPORTANTE' : 'IMPORTANT'}
+                                                {language === 'es' ? 'PENDIENTE' : 'PENDING'}
                                             </Text>
                                         </View>
                                     </View>
@@ -340,7 +399,7 @@ export default function SettingsScreen() {
                                         {t('settings.alarm_warranty_desc', 'Verifica permisos para que ninguna alarma se detenga sobre la pantalla de bloqueo')}
                                     </Text>
                                 </View>
-                                <ChevronRight size={18} color={isDark ? '#F87171' : '#DC2626'} />
+                                <ChevronRight size={17} color={isDark ? '#F87171' : '#DC2626'} />
                             </TouchableOpacity>
                         )}
 
@@ -349,7 +408,7 @@ export default function SettingsScreen() {
                             <ModernSettingsRow
                                 icon={User}
                                 iconColor={accent.primary}
-                                iconBg={isDark ? 'rgba(59, 130, 246, 0.15)' : 'rgba(59, 130, 246, 0.10)'}
+                                iconBg={isDark ? 'rgba(59, 130, 246, 0.16)' : 'rgba(59, 130, 246, 0.11)'}
                                 title={session ? (userName || session.user?.email || (language === 'es' ? 'Mi Perfil' : 'My Profile')) : (language === 'es' ? 'Iniciar Sesión / Cuenta' : 'Sign In / Account')}
                                 description={session ? (isPremium ? (language === 'es' ? 'Plan Premium Activo' : 'Premium Active') : (language === 'es' ? 'Plan Gratuito' : 'Free Plan')) : (language === 'es' ? 'Crea una cuenta para sincronizar tus notas y tareas' : 'Create an account to sync notes and tasks')}
                                 value={session ? (isPremium ? 'PRO' : (language === 'es' ? 'Gratis' : 'Free')) : (language === 'es' ? 'Conectar' : 'Connect')}
@@ -634,6 +693,86 @@ export default function SettingsScreen() {
                                 </View>
                             </>
                         )}
+
+                        {/* Escalación a colaboradores en recordatorios compartidos */}
+                        <View style={styles.sectionHeaderWrap}>
+                            <Text style={[styles.sectionHeaderText, { color: colors.textSecondary }]}>
+                                {language === 'es' ? 'ESCALACIÓN COMPARTIDA' : 'SHARED ESCALATION'}
+                            </Text>
+                        </View>
+
+                        <View style={[styles.groupCard, cardBgStyle]}>
+                            <View style={styles.themeRowWrap}>
+                                <View style={styles.themeRowHeader}>
+                                    <View style={[styles.rowIconBadge, { backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : 'rgba(245, 158, 11, 0.10)' }]}>
+                                        <Clock size={17} color="#F59E0B" />
+                                    </View>
+                                    <View style={{ flex: 1 }}>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                            <Text style={[styles.rowTitleText, { color: colors.textPrimary }]}>
+                                                {language === 'es' ? 'Margen de escalación' : 'Escalation grace delay'}
+                                            </Text>
+                                            {!subscriptionIsPremium && <ProBadge />}
+                                        </View>
+                                        <Text style={[styles.rowDescText, { color: colors.textMuted }]}>
+                                            {language === 'es'
+                                                ? 'Tiempo de espera en recordatorios compartidos con #importante o #urgente antes de alertar a colaboradores'
+                                                : 'Grace window for shared reminders tagged #importante or #urgente before alerting collaborators'}
+                                        </Text>
+                                    </View>
+                                </View>
+
+                                <View style={[styles.levelSegmentsWrap, { backgroundColor: colors.surfaceElevated }]}>
+                                    {ESCALATION_DELAY_OPTIONS_MINUTES.map((mins) => {
+                                        const isLocked = !subscriptionIsPremium && mins !== DEFAULT_ESCALATION_DELAY_MINUTES;
+                                        const active = (subscriptionIsPremium ? escalationDelayMin : DEFAULT_ESCALATION_DELAY_MINUTES) === mins;
+                                        return (
+                                            <TouchableOpacity
+                                                key={mins}
+                                                activeOpacity={0.7}
+                                                onPress={() => {
+                                                    if (isLocked) {
+                                                        openUpgradeModal({
+                                                            feature: 'escalation_custom',
+                                                            title: 'Escalación configurable con Veyra Pro',
+                                                            description:
+                                                                'En Free el margen estándar es de 3 minutos. Con Veyra Pro puedes ajustar el tiempo de espera antes de alertar a colaboradores.',
+                                                        });
+                                                        return;
+                                                    }
+                                                    setEscalationDelayMin(mins);
+                                                    void setStoredEscalationDelayMinutes(mins);
+                                                }}
+                                                style={[
+                                                    styles.levelSegmentBtn,
+                                                    active && {
+                                                        backgroundColor: isDark ? colors.surfaceCard : '#FFFFFF',
+                                                        borderColor: accent.primary,
+                                                        shadowColor: '#000000',
+                                                        shadowOpacity: 0.08,
+                                                        shadowRadius: 3,
+                                                        elevation: 2,
+                                                    },
+                                                ]}
+                                            >
+                                                <Text
+                                                    style={[
+                                                        styles.levelSegmentLabel,
+                                                        {
+                                                            color: active ? colors.textPrimary : colors.textMuted,
+                                                            fontWeight: active ? '700' : '500',
+                                                        },
+                                                    ]}
+                                                >
+                                                    {mins}m
+                                                </Text>
+                                                {isLocked && <Lock size={11} color={colors.textMuted} />}
+                                            </TouchableOpacity>
+                                        );
+                                    })}
+                                </View>
+                            </View>
+                        </View>
                     </>
                 )}
 
@@ -867,9 +1006,12 @@ export default function SettingsScreen() {
                                         <Sparkles size={17} color="#EC4899" />
                                     </View>
                                     <View style={{ flex: 1 }}>
-                                        <Text style={[styles.rowTitleText, { color: colors.textPrimary }]}>
-                                            {t('settings.accent_theme', 'Paleta de Acento')}
-                                        </Text>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                            <Text style={[styles.rowTitleText, { color: colors.textPrimary }]}>
+                                                {t('settings.accent_theme', 'Paleta de Acento')}
+                                            </Text>
+                                            {!subscriptionIsPremium && <ProBadge />}
+                                        </View>
                                         <Text style={[styles.rowDescText, { color: colors.textMuted }]}>
                                             {t(`settings.accent_${accentTheme}`, accentTheme)}
                                         </Text>
@@ -879,11 +1021,23 @@ export default function SettingsScreen() {
                                 <View style={styles.accentsRow}>
                                     {ACCENT_OPTIONS.map(option => {
                                         const isActive = accentTheme === option.key;
+                                        const isLocked = !subscriptionIsPremium && isAccentThemePro(option.key);
                                         const displayColor = isDark ? option.darkColor : option.lightColor;
                                         return (
                                             <TouchableOpacity
                                                 key={option.key}
-                                                onPress={() => setAccentTheme(option.key)}
+                                                onPress={() => {
+                                                    if (isLocked) {
+                                                        openUpgradeModal({
+                                                            feature: 'accent_themes',
+                                                            title: 'Colores de acento personalizados con Veyra Pro',
+                                                            description:
+                                                                'El plan Free incluye el color Teal por defecto. Desbloquea los 7 colores sincronizados en Web y Android con Veyra Pro.',
+                                                        });
+                                                        return;
+                                                    }
+                                                    setAccentTheme(option.key);
+                                                }}
                                                 activeOpacity={0.7}
                                                 style={styles.accentItem}
                                             >
@@ -894,11 +1048,16 @@ export default function SettingsScreen() {
                                                             backgroundColor: displayColor,
                                                             borderColor: isDark ? '#FFFFFF' : '#0F172A',
                                                             borderWidth: isActive ? 2.5 : 0,
+                                                            opacity: isLocked ? 0.8 : 1,
                                                             transform: isActive ? [{ scale: 1.1 }] : [{ scale: 1 }],
                                                         },
                                                     ]}
                                                 >
-                                                    {isActive && <Check size={14} color="#FFFFFF" strokeWidth={3} />}
+                                                    {isActive ? (
+                                                        <Check size={14} color="#FFFFFF" strokeWidth={3} />
+                                                    ) : isLocked ? (
+                                                        <Lock size={12} color="#FFFFFF" />
+                                                    ) : null}
                                                 </View>
                                                 <Text
                                                     style={[
@@ -1388,7 +1547,10 @@ export default function SettingsScreen() {
             {Platform.OS === 'android' && (
                 <AlarmPermissionsModal
                     visible={showAlarmPermissionsModal}
-                    onClose={() => setShowAlarmPermissionsModal(false)}
+                    onClose={() => {
+                        setShowAlarmPermissionsModal(false);
+                        void checkAlarmPermissionsStatus();
+                    }}
                 />
             )}
         </SafeAreaView>
@@ -1473,25 +1635,26 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingHorizontal: 16,
-        paddingVertical: 8,
+        paddingHorizontal: 14,
+        paddingVertical: 6,
     },
-    navHeaderTitle: {
-        fontSize: 16,
-        fontWeight: '700',
+    navHeaderSub: {
+        fontSize: 12.5,
+        fontWeight: '600',
+        letterSpacing: 0.2,
     },
     scrollContent: {
-        paddingHorizontal: 18,
-        paddingTop: 4,
-        gap: 14,
+        paddingHorizontal: 16,
+        paddingTop: 2,
+        gap: 12,
     },
     heroSection: {
-        paddingTop: 4,
+        paddingTop: 2,
         paddingBottom: 6,
     },
     heroTitle: {
-        fontSize: 28,
-        fontWeight: '900',
+        fontSize: 26,
+        fontWeight: '800',
         letterSpacing: -0.6,
     },
     heroSubtitle: {
@@ -1503,15 +1666,14 @@ const styles = StyleSheet.create({
     warrantyBanner: {
         flexDirection: 'row',
         alignItems: 'center',
-        padding: 14,
+        padding: 13,
         borderRadius: 16,
-        borderWidth: 1,
         gap: 12,
     },
     warrantyIconCircle: {
-        width: 38,
-        height: 38,
-        borderRadius: 19,
+        width: 36,
+        height: 36,
+        borderRadius: 12,
         alignItems: 'center',
         justifyContent: 'center',
     },
@@ -1526,24 +1688,24 @@ const styles = StyleSheet.create({
     },
     warrantyTitle: {
         fontSize: 14,
-        fontWeight: '800',
+        fontWeight: '700',
     },
     warrantyLiveBadge: {
-        backgroundColor: '#DC2626',
+        backgroundColor: '#EF4444',
         paddingHorizontal: 6,
         paddingVertical: 1.5,
-        borderRadius: 4,
+        borderRadius: 6,
     },
     warrantyLiveText: {
         color: '#FFFFFF',
         fontSize: 9,
-        fontWeight: '900',
-        letterSpacing: 0.5,
+        fontWeight: '800',
+        letterSpacing: 0.4,
     },
     warrantyDesc: {
         fontSize: 12,
         lineHeight: 16,
-        fontWeight: '500',
+        fontWeight: '400',
     },
     sectionHeaderWrap: {
         paddingHorizontal: 4,
@@ -1551,26 +1713,25 @@ const styles = StyleSheet.create({
     },
     sectionHeaderText: {
         fontSize: 11,
-        fontWeight: '800',
+        fontWeight: '700',
         letterSpacing: 0.8,
     },
     groupCard: {
-        borderRadius: 20,
-        borderWidth: 1,
+        borderRadius: 16,
         overflow: 'hidden',
     },
     modernRowContainer: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: 16,
-        paddingVertical: 13,
-        minHeight: 52,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+        minHeight: 50,
         gap: 12,
     },
     rowIconBadge: {
         width: 32,
         height: 32,
-        borderRadius: 9,
+        borderRadius: 10,
         alignItems: 'center',
         justifyContent: 'center',
     },
@@ -1593,17 +1754,18 @@ const styles = StyleSheet.create({
         gap: 8,
     },
     rowValueBadgeText: {
-        fontSize: 13,
+        fontSize: 12.5,
         fontWeight: '500',
         maxWidth: 130,
     },
     rowDivider: {
         height: StyleSheet.hairlineWidth,
-        marginLeft: 60,
+        marginLeft: 58,
+        marginRight: 14,
     },
     inlineSelectorRow: {
-        paddingHorizontal: 16,
-        paddingVertical: 13,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
         gap: 10,
     },
     inlineSelectorHeader: {
@@ -1624,10 +1786,8 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         paddingVertical: 8,
-        borderRadius: 10,
+        borderRadius: 9,
         gap: 6,
-        borderWidth: 1,
-        borderColor: 'transparent',
     },
     levelDot: {
         width: 7,
@@ -1638,8 +1798,8 @@ const styles = StyleSheet.create({
         fontSize: 12,
     },
     themeRowWrap: {
-        paddingHorizontal: 16,
-        paddingVertical: 13,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
         gap: 10,
     },
     themeRowHeader: {
@@ -1659,15 +1819,15 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         paddingVertical: 8,
-        borderRadius: 10,
+        borderRadius: 9,
         gap: 6,
     },
     segmentText: {
         fontSize: 12,
     },
     accentRowWrap: {
-        paddingHorizontal: 16,
-        paddingVertical: 13,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
         gap: 12,
     },
     accentRowHeader: {
@@ -1715,13 +1875,8 @@ const styles = StyleSheet.create({
     modalCard: {
         width: '100%',
         maxWidth: 380,
-        borderRadius: 24,
-        borderWidth: 1,
+        borderRadius: 20,
         padding: 20,
-        shadowColor: '#000000',
-        shadowOpacity: 0.25,
-        shadowRadius: 16,
-        elevation: 8,
     },
     modalHeader: {
         flexDirection: 'row',

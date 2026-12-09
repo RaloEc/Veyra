@@ -100,6 +100,25 @@ export class AccountSwitchConfirmationError extends Error {
   }
 }
 
+export class DriveAttachPlanError extends Error {
+  readonly code: 'DRIVE_LIMIT_EXCEEDED' | 'DRIVE_ATTACH_DISABLED';
+  readonly current?: number;
+  readonly limit?: number;
+
+  constructor(
+    message: string,
+    code: 'DRIVE_LIMIT_EXCEEDED' | 'DRIVE_ATTACH_DISABLED',
+    current?: number,
+    limit?: number,
+  ) {
+    super(message);
+    this.name = 'DriveAttachPlanError';
+    this.code = code;
+    this.current = current;
+    this.limit = limit;
+  }
+}
+
 async function getAccessTokenOrThrow(): Promise<string> {
   const {
     data: { session },
@@ -240,6 +259,17 @@ export async function attachDriveFilesToTarget(
   });
 
   const json = await res.json().catch(() => ({}));
+  if (
+    res.status === 403 &&
+    (json?.code === 'DRIVE_LIMIT_EXCEEDED' || json?.code === 'DRIVE_ATTACH_DISABLED')
+  ) {
+    throw new DriveAttachPlanError(
+      json?.error || 'Has alcanzado el límite de archivos de Google Drive de tu plan.',
+      json.code,
+      typeof json?.current === 'number' ? json.current : undefined,
+      typeof json?.limit === 'number' ? json.limit : undefined,
+    );
+  }
   if (res.status !== 200 && res.status !== 422) {
     throw new Error(json?.error || `No se pudieron adjuntar los archivos (HTTP ${res.status}).`);
   }

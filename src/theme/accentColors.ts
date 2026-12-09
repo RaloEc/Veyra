@@ -4,6 +4,11 @@ import { useResolvedTheme } from './useResolvedTheme';
 export type AccentTheme = 'teal' | 'blue' | 'purple' | 'red' | 'green' | 'amber' | 'pink';
 
 export const VALID_ACCENT_THEMES: readonly AccentTheme[] = ['teal', 'blue', 'purple', 'red', 'green', 'amber', 'pink'];
+export const FREE_ACCENT_THEMES: readonly AccentTheme[] = ['teal'];
+
+export function isAccentThemePro(theme: AccentTheme): boolean {
+    return !FREE_ACCENT_THEMES.includes(theme);
+}
 
 export function isValidAccentTheme(value: unknown): value is AccentTheme {
     return typeof value === 'string' && VALID_ACCENT_THEMES.includes(value as AccentTheme);

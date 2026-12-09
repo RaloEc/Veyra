@@ -11,6 +11,9 @@ import { usePomodoroStore, type PomodoroSyncPayload } from '../store/usePomodoro
 import Constants from 'expo-constants';
 import { normalizeControlLevel } from '../types/db';
 import { isValidAccentTheme } from '../theme/accentColors';
+import { useSubscriptionStore } from '../store/useSubscriptionStore';
+import { WidgetService } from './widgetService';
+import { updateTodayWidget } from '../widgets/widgetUpdater';
 
 class RealtimeServiceManager {
     private channel: RealtimeChannel | null = null;
@@ -112,13 +115,14 @@ class RealtimeServiceManager {
                                 } catch {}
                             }
 
-                            // Reprogramar notificaciones locales si está pendiente y su fecha futura cambió o es nuevo
+                            // Reprogramar notificaciones locales si está pendiente y su fecha futura cambió, volvió a pendiente o es nuevo
                             const shouldSchedule =
                                 remote.status === 'pending' &&
                                 remote.deleted !== 1 &&
                                 Number(remote.due_date_ms) > Date.now() &&
                                 (payload.eventType === 'INSERT' ||
                                     !previousLocal ||
+                                    previousLocal.status !== 'pending' ||
                                     Number(remote.due_date_ms) !== Number(previousLocal.due_date_ms || 0));
 
                             if (shouldSchedule) {
@@ -160,11 +164,13 @@ class RealtimeServiceManager {
                         if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
                             await SyncService.upsertLocalNote(db, payload.new, this.currentUserId!);
                             await useNotesStore.getState().loadNotes();
+                            WidgetService.syncNotes().catch(() => { });
                         } else if (payload.eventType === 'DELETE') {
                             const oldRecord = payload.old;
                             if (oldRecord?.id) {
                                 await db.runAsync('UPDATE notes SET deleted = 1 WHERE id = ?', [oldRecord.id]);
                                 await useNotesStore.getState().loadNotes();
+                                WidgetService.syncNotes().catch(() => { });
                             }
                         }
                     } catch (err) {
@@ -204,13 +210,46 @@ class RealtimeServiceManager {
                     try {
                         const db = await getDB();
                         if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
-                            await SyncService.upsertLocalEvent(db, payload.new, this.currentUserId!);
+                            const remote = payload.new;
+                            const previousLocal = await db.getFirstAsync<any>(
+                                'SELECT start_time_ms, notification_ids, deleted FROM events WHERE id = ?',
+                                [remote.id]
+                            );
+                            await SyncService.upsertLocalEvent(db, remote, this.currentUserId!);
+
+                            if (previousLocal?.notification_ids) {
+                                try {
+                                    const oldIds = JSON.parse(previousLocal.notification_ids);
+                                    await NotificationService.cancelNotificationsForEvent(remote.id, oldIds);
+                                } catch { }
+                            } else {
+                                await NotificationService.cancelNotificationsForEvent(remote.id).catch(() => { });
+                            }
+
+                            if (remote.deleted !== 1 && Number(remote.start_time_ms) > Date.now()) {
+                                try {
+                                    const localEvent = await db.getFirstAsync<any>('SELECT * FROM events WHERE id = ?', [remote.id]);
+                                    if (localEvent) {
+                                        const newNotifIds = await NotificationService.scheduleEventNotification(localEvent);
+                                        if (newNotifIds.length > 0) {
+                                            await db.runAsync(
+                                                'UPDATE events SET notification_ids = ? WHERE id = ?',
+                                                [JSON.stringify(newNotifIds), remote.id]
+                                            );
+                                        }
+                                    }
+                                } catch { }
+                            }
+
                             await useEventsStore.getState().loadAllEvents();
+                            updateTodayWidget().catch(() => { });
                         } else if (payload.eventType === 'DELETE') {
                             const oldRecord = payload.old;
                             if (oldRecord?.id) {
+                                await NotificationService.cancelNotificationsForEvent(oldRecord.id).catch(() => { });
                                 await db.runAsync('UPDATE events SET deleted = 1 WHERE id = ?', [oldRecord.id]);
                                 await useEventsStore.getState().loadAllEvents();
+                                updateTodayWidget().catch(() => { });
                             }
                         }
                     } catch (err) {
@@ -246,6 +285,9 @@ class RealtimeServiceManager {
                         if (s.theme) useStore.getState().setTheme(s.theme);
                         if (s.defaultControlLevel) useStore.getState().setDefaultControlLevel(normalizeControlLevel(s.defaultControlLevel));
                         if (s.userName) useStore.getState().setUserName(s.userName);
+                        if ('userAvatar' in s && s.userAvatar !== useStore.getState().userAvatar) {
+                            useStore.getState().setUserAvatar(s.userAvatar ?? null, true);
+                        }
                         if (s.notePageFormat) useStore.getState().setNotePageFormat(s.notePageFormat);
                     }
                 }
@@ -255,6 +297,7 @@ class RealtimeServiceManager {
                 'broadcast',
                 { event: 'POMODORO_SYNC' },
                 async ({ payload }) => {
+                    if (!useSubscriptionStore.getState().limits.pomodoro_sync_enabled) return;
                     if (payload) {
                         await usePomodoroStore.getState().applyRemoteState(payload as Partial<PomodoroSyncPayload>);
                     }
@@ -309,6 +352,7 @@ class RealtimeServiceManager {
      * Emite el estado del Modo Enfoque (Pomodoro) a la Web y demás dispositivos conectados.
      */
     broadcastPomodoro(payload: PomodoroSyncPayload) {
+        if (!useSubscriptionStore.getState().limits.pomodoro_sync_enabled) return;
         if (!this.channel) return;
         this.channel.send({
             type: 'broadcast',
@@ -316,6 +360,23 @@ class RealtimeServiceManager {
             payload,
         }).catch((err) => {
             console.warn('[RealtimeService] Error enviando broadcast de Pomodoro:', err);
+        });
+    }
+
+    /**
+     * Emite un cambio de avatar personalizado inmediatamente por el WebSocket abierto.
+     */
+    broadcastAvatar(userAvatar: string | null) {
+        if (!this.channel) {
+            console.warn('[RealtimeService] Canal Realtime no activo; no se pudo emitir SETTINGS_CHANGED (avatar)');
+            return;
+        }
+        this.channel.send({
+            type: 'broadcast',
+            event: 'SETTINGS_CHANGED',
+            payload: { settings: { userAvatar } },
+        }).catch((err) => {
+            console.warn('[RealtimeService] Error enviando broadcast de avatar:', err);
         });
     }
 

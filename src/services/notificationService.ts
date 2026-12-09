@@ -10,6 +10,13 @@ import { getDB } from '../db';
 import { supabase } from '../lib/supabase';
 import { expandOccurrences } from './recurrence/recurrenceEngine';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+    getCachedEscalationDelayMinutes,
+    getCollaboratorEscalationDelayMs,
+    hasEscalationTag,
+    loadEscalationDelayMinutes,
+} from '../utils/reminderEscalation';
+import { useSubscriptionStore } from '../store/useSubscriptionStore';
 
 const POMODORO_NOTIF_ID_KEY = 'kuraly_pomodoro_notif_id_v1';
 const LEGACY_POMODORO_NOTIF_ID_KEY = 'veyra_pomodoro_notif_id_v1';
@@ -232,11 +239,15 @@ export const NotificationService = {
         const level: ControlLevel = isViewerShared
             ? 'normal'
             : (reminder.control_level === 'critical' ? 'critical' : 'normal');
-        const plainDesc = (reminder.description || '').replace(/<[^>]*>/g, ' ');
-        const isMedical = /#(medicina|medicamento|medicamentos|salud)\b/i.test(`${reminder.title || ''} ${plainDesc}`);
-        const medicalEscalationMs = reminder.is_shared === 1 && isMedical ? 3 * 60 * 1000 : 0;
+        const customEnabled = useSubscriptionStore.getState().limits.escalation_custom_enabled;
+        const customDelayMinutes = customEnabled
+            ? (await loadEscalationDelayMinutes().catch(() => getCachedEscalationDelayMinutes()))
+            : null;
+        const escalationDelayMs = getCollaboratorEscalationDelayMs(reminder, {
+            customDelayMinutes,
+        });
 
-        let trigger = reminder.due_date_ms + medicalEscalationMs;
+        let trigger = reminder.due_date_ms + escalationDelayMs;
         if (reminder.event_id) {
             try {
                 const db = await getDB();
@@ -304,10 +315,11 @@ export const NotificationService = {
 
         const t = i18n.t.bind(i18n);
         const descriptionBody = stripHtml(reminder.description || '');
+        const isEscalated = escalationDelayMs > 0 && hasEscalationTag(reminder.title, reminder.description);
         const notifTitle =
             reminder.is_shared === 1 && reminder.shared_owner_name
-                ? isMedical
-                    ? `💊 ${reminder.shared_owner_name} aún no confirma: ${reminder.title}`
+                ? isEscalated
+                    ? `${reminder.shared_owner_name} aún no confirma: ${reminder.title}`
                     : `De ${reminder.shared_owner_name}: ${reminder.title}`
                 : reminder.title;
 
@@ -450,6 +462,41 @@ export const NotificationService = {
                 console.warn('[NotificationService] Error leyendo notificaciones programadas:', schedErr);
             }
         }
+    },
+
+    async cancelNotificationsForEvent(eventId: string, storedIds?: string[]) {
+        if (!eventId) return;
+
+        const idsToCancel: string[] = storedIds ? [...storedIds] : [];
+        if (VeyraAlarm.isAvailable()) {
+            VeyraAlarm.cancel(eventId).catch(() => {});
+        }
+        try {
+            const presented = await Notifications.getPresentedNotificationsAsync();
+            for (const notif of presented) {
+                const notifEventId = notif.request.content.data?.eventId;
+                if (
+                    notifEventId === eventId ||
+                    notif.request.identifier === eventId ||
+                    idsToCancel.includes(notif.request.identifier)
+                ) {
+                    await Notifications.dismissNotificationAsync(notif.request.identifier).catch(() => {});
+                }
+            }
+        } catch {}
+
+        if (idsToCancel.length > 0) {
+            await Promise.all(idsToCancel.map(id => Notifications.cancelScheduledNotificationAsync(id).catch(() => {})));
+        }
+
+        try {
+            const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+            for (const notif of scheduled) {
+                if (notif.content.data?.eventId === eventId) {
+                    await Notifications.cancelScheduledNotificationAsync(notif.identifier).catch(() => {});
+                }
+            }
+        } catch {}
     },
 
     async registerCategories() {
@@ -609,7 +656,7 @@ export const NotificationService = {
                             data: {
                                 eventId: event.id,
                                 noteId: event.note_id || undefined,
-                                url: `kuraly://event/${event.id}`,
+                                url: `kuraly://events/${event.id}`,
                             },
                             sound: soundFile,
                             vibrate: vibrationPattern,

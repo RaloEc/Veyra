@@ -1,10 +1,10 @@
 {
     "logs": [
         {
-            "outputFile": "com.ralo.veyra.picker.veyra-drive-picker-release-15:/values-or/values-or.xml",
+            "outputFile": "com.ralo.veyra.picker.veyra-drive-picker-release-14:/values-or/values-or.xml",
             "map": [
                 {
-                    "source": "C:\\Users\\Ralo-pc\\.gradle\\caches\\9.3.1\\transforms\\5467cec04edf07681a9e0b1812ea849c\\workspace\\transformed\\core-1.8.0\\res\\values-or\\values-or.xml",
+                    "source": "D:\\.gradle\\caches\\9.4.1\\transforms\\565f3d5ce26758eabdedf7313d663111\\transformed\\core-1.8.0\\res\\values-or\\values-or.xml",
                     "from": {
                         "startLines": "2",
                         "startColumns": "4",
@@ -21,24 +21,7 @@
                     }
                 },
                 {
-                    "source": "C:\\Users\\Ralo-pc\\.gradle\\caches\\9.3.1\\transforms\\dc116cb259d9ccae26ec9e5a659c3877\\workspace\\transformed\\play-services-base-18.5.0\\res\\values-or\\values.xml",
-                    "from": {
-                        "startLines": "4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20",
-                        "startColumns": "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0",
-                        "startOffsets": "193,300,457,585,698,849,980,1090,1196,1359,1468,1625,1754,1900,2053,2114,2182",
-                        "endColumns": "106,156,127,112,150,130,109,105,162,108,156,128,145,152,60,67,82",
-                        "endOffsets": "299,456,584,697,848,979,1089,1195,1358,1467,1624,1753,1899,2052,2113,2181,2264"
-                    },
-                    "to": {
-                        "startLines": "2,3,4,5,6,7,8,9,11,12,13,14,15,16,17,18,19",
-                        "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
-                        "startOffsets": "55,166,327,459,576,731,866,980,1230,1397,1510,1671,1804,1954,2111,2176,2248",
-                        "endColumns": "110,160,131,116,154,134,113,109,166,112,160,132,149,156,64,71,86",
-                        "endOffsets": "161,322,454,571,726,861,975,1085,1392,1505,1666,1799,1949,2106,2171,2243,2330"
-                    }
-                },
-                {
-                    "source": "C:\\Users\\Ralo-pc\\.gradle\\caches\\9.3.1\\transforms\\7226c0bd6616912159490d9bc7af059a\\workspace\\transformed\\play-services-basement-18.9.0\\res\\values-or\\values.xml",
+                    "source": "D:\\.gradle\\caches\\9.4.1\\transforms\\ab44df5dc2299fc70352eed0db3fb9e7\\transformed\\play-services-basement-18.9.0\\res\\values-or\\values.xml",
                     "from": {
                         "startLines": "4",
                         "startColumns": "0",
@@ -52,15 +35,32 @@
                         "startOffsets": "1090",
                         "endColumns": "139",
                         "endOffsets": "1225"
+                    }
+                },
+                {
+                    "source": "D:\\.gradle\\caches\\9.4.1\\transforms\\2ac8259c0b875d7c670aef76775b3f8b\\transformed\\play-services-base-18.5.0\\res\\values-or\\values.xml",
+                    "from": {
+                        "startLines": "4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20",
+                        "startColumns": "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0",
+                        "startOffsets": "193,300,457,585,698,849,980,1090,1196,1359,1468,1625,1754,1900,2053,2114,2182",
+                        "endColumns": "106,156,127,112,150,130,109,105,162,108,156,128,145,152,60,67,82",
+                        "endOffsets": "299,456,584,697,848,979,1089,1195,1358,1467,1624,1753,1899,2052,2113,2181,2264"
+                    },
+                    "to": {
+                        "startLines": "2,3,4,5,6,7,8,9,11,12,13,14,15,16,17,18,19",
+                        "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
+                        "startOffsets": "55,166,327,459,576,731,866,980,1230,1397,1510,1671,1804,1954,2111,2176,2248",
+                        "endColumns": "110,160,131,116,154,134,113,109,166,112,160,132,149,156,64,71,86",
+                        "endOffsets": "161,322,454,571,726,861,975,1085,1392,1505,1666,1799,1949,2106,2171,2243,2330"
                     }
                 }
             ]
         },
         {
-            "outputFile": "com.ralo.veyra.picker.veyra-drive-picker-mergeReleaseResources-13:/values-or/values-or.xml",
+            "outputFile": "com.ralo.veyra.picker.veyra-drive-picker-mergeReleaseResources-12:/values-or/values-or.xml",
             "map": [
                 {
-                    "source": "C:\\Users\\Ralo-pc\\.gradle\\caches\\9.3.1\\transforms\\5467cec04edf07681a9e0b1812ea849c\\workspace\\transformed\\core-1.8.0\\res\\values-or\\values-or.xml",
+                    "source": "D:\\.gradle\\caches\\9.4.1\\transforms\\565f3d5ce26758eabdedf7313d663111\\transformed\\core-1.8.0\\res\\values-or\\values-or.xml",
                     "from": {
                         "startLines": "2",
                         "startColumns": "4",
@@ -77,24 +77,7 @@
                     }
                 },
                 {
-                    "source": "C:\\Users\\Ralo-pc\\.gradle\\caches\\9.3.1\\transforms\\dc116cb259d9ccae26ec9e5a659c3877\\workspace\\transformed\\play-services-base-18.5.0\\res\\values-or\\values.xml",
-                    "from": {
-                        "startLines": "4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20",
-                        "startColumns": "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0",
-                        "startOffsets": "193,300,457,585,698,849,980,1090,1196,1359,1468,1625,1754,1900,2053,2114,2182",
-                        "endColumns": "106,156,127,112,150,130,109,105,162,108,156,128,145,152,60,67,82",
-                        "endOffsets": "299,456,584,697,848,979,1089,1195,1358,1467,1624,1753,1899,2052,2113,2181,2264"
-                    },
-                    "to": {
-                        "startLines": "2,3,4,5,6,7,8,9,11,12,13,14,15,16,17,18,19",
-                        "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
-                        "startOffsets": "55,166,327,459,576,731,866,980,1230,1397,1510,1671,1804,1954,2111,2176,2248",
-                        "endColumns": "110,160,131,116,154,134,113,109,166,112,160,132,149,156,64,71,86",
-                        "endOffsets": "161,322,454,571,726,861,975,1085,1392,1505,1666,1799,1949,2106,2171,2243,2330"
-                    }
-                },
-                {
-                    "source": "C:\\Users\\Ralo-pc\\.gradle\\caches\\9.3.1\\transforms\\7226c0bd6616912159490d9bc7af059a\\workspace\\transformed\\play-services-basement-18.9.0\\res\\values-or\\values.xml",
+                    "source": "D:\\.gradle\\caches\\9.4.1\\transforms\\ab44df5dc2299fc70352eed0db3fb9e7\\transformed\\play-services-basement-18.9.0\\res\\values-or\\values.xml",
                     "from": {
                         "startLines": "4",
                         "startColumns": "0",
@@ -108,6 +91,23 @@
                         "startOffsets": "1090",
                         "endColumns": "139",
                         "endOffsets": "1225"
+                    }
+                },
+                {
+                    "source": "D:\\.gradle\\caches\\9.4.1\\transforms\\2ac8259c0b875d7c670aef76775b3f8b\\transformed\\play-services-base-18.5.0\\res\\values-or\\values.xml",
+                    "from": {
+                        "startLines": "4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20",
+                        "startColumns": "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0",
+                        "startOffsets": "193,300,457,585,698,849,980,1090,1196,1359,1468,1625,1754,1900,2053,2114,2182",
+                        "endColumns": "106,156,127,112,150,130,109,105,162,108,156,128,145,152,60,67,82",
+                        "endOffsets": "299,456,584,697,848,979,1089,1195,1358,1467,1624,1753,1899,2052,2113,2181,2264"
+                    },
+                    "to": {
+                        "startLines": "2,3,4,5,6,7,8,9,11,12,13,14,15,16,17,18,19",
+                        "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
+                        "startOffsets": "55,166,327,459,576,731,866,980,1230,1397,1510,1671,1804,1954,2111,2176,2248",
+                        "endColumns": "110,160,131,116,154,134,113,109,166,112,160,132,149,156,64,71,86",
+                        "endOffsets": "161,322,454,571,726,861,975,1085,1392,1505,1666,1799,1949,2106,2171,2243,2330"
                     }
                 }
             ]

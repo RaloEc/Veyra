@@ -52,6 +52,9 @@ import {
     Video,
     Maximize2,
     ZoomIn,
+    RotateCcw,
+    ArrowUp,
+    ArrowDown,
 } from '@tamagui/lucide-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useTranslation } from 'react-i18next';
@@ -123,6 +126,8 @@ import { useYjsActivity } from '../../src/poc-yjs/useYjsActivity';
 import { executePilotActivation, buildInitialYDocFromNote } from '../../src/poc-yjs/pilotActivationStrategy';
 import { NoteService } from '../../src/services/noteService';
 import { StorageService } from '../../src/services/storageService';
+import { MobileStorageUploadError } from '../../src/services/storageUploader';
+import { formatBytesMiB, useSubscriptionStore } from '../../src/store/useSubscriptionStore';
 import { Note } from '../../src/types/db';
 import NetInfo from '@react-native-community/netinfo';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -136,6 +141,7 @@ import {
 } from '../../src/services/attachmentUriResolver';
 import {
     AccountSwitchConfirmationError,
+    DriveAttachPlanError,
     humanizeDriveAttachError,
     pickAndAttachDriveFilesNative,
 } from '../../src/services/googleDriveIntegrationService';
@@ -336,7 +342,17 @@ export default function NoteDetailAndEditScreen() {
         w: number;
         h: number;
         url: string;
-        attrs?: { width?: number | null; caption?: string | null; textAlign?: string | null };
+        attrs?: {
+            width?: number | null;
+            caption?: string | null;
+            textAlign?: string | null;
+            wrap?: 'inline' | 'square' | 'tight' | 'through' | 'topBottom' | 'behind' | 'front';
+            float?: 'left' | 'right';
+            posMode?: 'paragraph' | 'page';
+            offsetX?: number;
+            offsetY?: number;
+            zOrder?: number;
+        };
     } | null>(null);
     const imageTooltipAnim = useRef(new Animated.Value(0)).current;
     const fullscreenResolveSeqRef = useRef(0);
@@ -358,7 +374,21 @@ export default function NoteDetailAndEditScreen() {
         }
     }, []);
 
-    const handleImageClicked = useCallback((url: string, rect?: { x: number; y: number; width: number; height: number; top?: number; bottom?: number }, attrs?: { width?: number | null; caption?: string | null; textAlign?: string | null }) => {
+    const handleImageClicked = useCallback((
+        url: string,
+        rect?: { x: number; y: number; width: number; height: number; top?: number; bottom?: number },
+        attrs?: {
+            width?: number | null;
+            caption?: string | null;
+            textAlign?: string | null;
+            wrap?: 'inline' | 'square' | 'tight' | 'through' | 'topBottom' | 'behind' | 'front';
+            float?: 'left' | 'right';
+            posMode?: 'paragraph' | 'page';
+            offsetX?: number;
+            offsetY?: number;
+            zOrder?: number;
+        }
+    ) => {
         const seq = ++fullscreenResolveSeqRef.current;
         if (!isVeyraAttachmentUri(url)) {
             setSelectedImageUrl(url);
@@ -1492,6 +1522,7 @@ export default function NoteDetailAndEditScreen() {
             }
 
             if (res.attachments.length > 0) {
+                void useSubscriptionStore.getState().refresh();
                 if (!isEditMode) {
                     setIsEditMode(true);
                     yjsEditorRef.current?.setEditing?.(true);
@@ -1547,6 +1578,20 @@ export default function NoteDetailAndEditScreen() {
                         },
                     ],
                 );
+                return;
+            }
+            if (err instanceof DriveAttachPlanError) {
+                const sub = useSubscriptionStore.getState();
+                void sub.refresh();
+                sub.openUpgradeModal({
+                    feature: 'google_drive',
+                    title: 'Límite de Google Drive alcanzado',
+                    description: err.message,
+                    usageLabel:
+                        err.limit !== undefined
+                            ? `${err.current ?? sub.usage.drive.attached_files} / ${err.limit} archivos`
+                            : undefined,
+                });
                 return;
             }
             console.warn('[Notes] Error adjuntando desde Google Drive:', err);
@@ -1610,6 +1655,7 @@ export default function NoteDetailAndEditScreen() {
                 includeHeaderTitle: false,
                 authorName: effectiveUserName,
                 customA4Html,
+                showVeyraBranding: !useSubscriptionStore.getState().isPremium,
             });
         } catch (error) {
             console.error('Error exporting note to PDF:', error);
@@ -2056,13 +2102,24 @@ export default function NoteDetailAndEditScreen() {
                         />
                     </Animated.View>
 
-                    {/* Tooltip flotante de opciones de imagen (elegante como el de selección de texto) */}
+                    {/* Tooltip flotante de opciones de imagen (compacto de 2 filas alineado con Veyra WEB) */}
                     {imageCoords && !showCached && (() => {
-                        const isGif = Boolean(imageCoords.url?.toLowerCase().endsWith('.gif'));
                         const canEdit = Boolean(isEditMode && effectiveCanEdit);
-                        const menuWidth = canEdit ? Math.min(windowWidth - 24, 340) : 112;
+                        const menuWidth = canEdit ? Math.min(windowWidth - 20, 380) : 112;
+                        const menuHeight = canEdit ? 88 : 48;
                         const currentImgWidth = imageCoords.attrs?.width || null;
                         const currentImgAlign = imageCoords.attrs?.textAlign || 'center';
+                        const currentImgWrap = imageCoords.attrs?.wrap || 'inline';
+                        const currentPosMode = imageCoords.attrs?.posMode === 'page' ? 'page' : 'paragraph';
+                        const isFreeWrap = currentImgWrap === 'behind' || currentImgWrap === 'front';
+                        const dividerColor = isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.1)';
+                        const textMainColor = isDark ? '#E4E4E7' : '#27272A';
+                        const activePillBg = isDark ? 'rgba(139, 92, 246, 0.24)' : 'rgba(139, 92, 246, 0.16)';
+                        const activeIconBg = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.08)';
+                        const topPos = imageCoords.y > menuHeight + 14
+                            ? imageCoords.y - menuHeight - 8
+                            : imageCoords.y + imageCoords.h + 8;
+
                         return (
                             <Animated.View
                                 style={[
@@ -2070,9 +2127,13 @@ export default function NoteDetailAndEditScreen() {
                                     {
                                         backgroundColor: isDark ? (isAmoled ? 'rgba(18, 18, 18, 0.96)' : 'rgba(28, 28, 30, 0.96)') : 'rgba(255, 255, 255, 0.96)',
                                         borderColor: isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.1)',
-                                        top: imageCoords.y > 54 ? imageCoords.y - 48 : imageCoords.y + imageCoords.h + 8,
-                                        left: Math.max(12, Math.min(windowWidth - menuWidth - 12, imageCoords.x - (menuWidth / 2))),
-                                        maxWidth: canEdit ? windowWidth - 24 : menuWidth,
+                                        top: topPos,
+                                        left: Math.max(10, Math.min(windowWidth - menuWidth - 10, imageCoords.x - (menuWidth / 2))),
+                                        maxWidth: canEdit ? windowWidth - 20 : menuWidth,
+                                        flexDirection: canEdit ? 'column' : 'row',
+                                        alignItems: canEdit ? 'stretch' : 'center',
+                                        borderRadius: canEdit ? 18 : 26,
+                                        paddingVertical: canEdit ? 5 : 4,
                                         paddingHorizontal: 0,
                                         opacity: imageTooltipAnim,
                                         transform: [
@@ -2087,242 +2148,318 @@ export default function NoteDetailAndEditScreen() {
                                 ]}
                             >
                                 {canEdit ? (
-                                    <ScrollView
-                                        horizontal
-                                        showsHorizontalScrollIndicator={false}
-                                        style={{ flexGrow: 0 }}
-                                        contentContainerStyle={{
-                                            paddingHorizontal: 12,
-                                            gap: 8,
-                                            flexDirection: 'row',
-                                            alignItems: 'center',
-                                        }}
-                                    >
-                                        <TouchableOpacity
-                                            style={[
-                                                styles.imageTooltipPillBtn,
-                                                currentImgWidth === 25 && { backgroundColor: accent.primary }
-                                            ]}
-                                            onPress={() => {
-                                                yjsEditorRef.current?.setImageSize(25);
-                                                setImageCoords(prev => prev ? { ...prev, attrs: { ...prev.attrs, width: 25 } } : null);
+                                    <View style={{ flexDirection: 'column', width: '100%' }}>
+                                        {/* Fila 1: Ajuste (En línea, Detrás, Delante), Alineación y Opciones de posición libre */}
+                                        <ScrollView
+                                            horizontal
+                                            showsHorizontalScrollIndicator={false}
+                                            style={{ flexGrow: 0 }}
+                                            contentContainerStyle={{
+                                                paddingHorizontal: 10,
+                                                paddingVertical: 2,
+                                                gap: 4,
+                                                flexDirection: 'row',
+                                                alignItems: 'center',
                                             }}
-                                            activeOpacity={0.7}
                                         >
-                                            <Text style={[styles.imageTooltipBtnText, { color: currentImgWidth === 25 ? '#FFFFFF' : (isDark ? '#E4E4E7' : '#27272A') }]}>
-                                                25%
-                                            </Text>
-                                        </TouchableOpacity>
-                                        <TouchableOpacity
-                                            style={[
-                                                styles.imageTooltipPillBtn,
-                                                currentImgWidth === 50 && { backgroundColor: accent.primary }
-                                            ]}
-                                            onPress={() => {
-                                                yjsEditorRef.current?.setImageSize(50);
-                                                setImageCoords(prev => prev ? { ...prev, attrs: { ...prev.attrs, width: 50 } } : null);
-                                            }}
-                                            activeOpacity={0.7}
-                                        >
-                                            <Text style={[styles.imageTooltipBtnText, { color: currentImgWidth === 50 ? '#FFFFFF' : (isDark ? '#E4E4E7' : '#27272A') }]}>
-                                                50%
-                                            </Text>
-                                        </TouchableOpacity>
-                                        <TouchableOpacity
-                                            style={[
-                                                styles.imageTooltipPillBtn,
-                                                currentImgWidth === 75 && { backgroundColor: accent.primary }
-                                            ]}
-                                            onPress={() => {
-                                                yjsEditorRef.current?.setImageSize(75);
-                                                setImageCoords(prev => prev ? { ...prev, attrs: { ...prev.attrs, width: 75 } } : null);
-                                            }}
-                                            activeOpacity={0.7}
-                                        >
-                                            <Text style={[styles.imageTooltipBtnText, { color: currentImgWidth === 75 ? '#FFFFFF' : (isDark ? '#E4E4E7' : '#27272A') }]}>
-                                                75%
-                                            </Text>
-                                        </TouchableOpacity>
-                                        <TouchableOpacity
-                                            style={[
-                                                styles.imageTooltipPillBtn,
-                                                currentImgWidth === 100 && { backgroundColor: accent.primary }
-                                            ]}
-                                            onPress={() => {
-                                                yjsEditorRef.current?.setImageSize(100);
-                                                setImageCoords(prev => prev ? { ...prev, attrs: { ...prev.attrs, width: 100 } } : null);
-                                            }}
-                                            activeOpacity={0.7}
-                                        >
-                                            <Text style={[styles.imageTooltipBtnText, { color: currentImgWidth === 100 ? '#FFFFFF' : (isDark ? '#E4E4E7' : '#27272A') }]}>
-                                                100%
-                                            </Text>
-                                        </TouchableOpacity>
-                                        <View style={[styles.floatingMenuDivider, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.1)' }]} />
+                                            {([
+                                                { key: 'inline', label: 'En línea' },
+                                                { key: 'behind', label: 'Detrás' },
+                                                { key: 'front', label: 'Delante' },
+                                            ] as const).map((opt) => {
+                                                const active = currentImgWrap === opt.key;
+                                                return (
+                                                    <TouchableOpacity
+                                                        key={opt.key}
+                                                        style={[
+                                                            styles.imageTooltipPillBtn,
+                                                            active && { backgroundColor: activePillBg, borderColor: accent.primary, borderWidth: 1 }
+                                                        ]}
+                                                        onPress={() => {
+                                                            yjsEditorRef.current?.setImageWrap(opt.key);
+                                                            setImageCoords(prev => prev ? { ...prev, attrs: { ...prev.attrs, wrap: opt.key } } : null);
+                                                        }}
+                                                        activeOpacity={0.7}
+                                                    >
+                                                        <Text style={[styles.imageTooltipBtnText, { color: active ? accent.primary : textMainColor }]}>
+                                                            {opt.label}
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                );
+                                            })}
 
-                                        <TouchableOpacity
-                                            style={[
-                                                styles.floatingMenuBtn,
-                                                currentImgAlign === 'left' && { backgroundColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.08)' }
-                                            ]}
-                                            onPress={() => {
-                                                yjsEditorRef.current?.setImageAlign('left');
-                                                setImageCoords(prev => prev ? { ...prev, attrs: { ...prev.attrs, textAlign: 'left' } } : null);
-                                            }}
-                                            activeOpacity={0.7}
-                                        >
-                                            <AlignLeft size={16} color={currentImgAlign === 'left' ? accent.primary : (isDark ? '#E4E4E7' : '#27272A')} />
-                                        </TouchableOpacity>
-                                        <TouchableOpacity
-                                            style={[
-                                                styles.floatingMenuBtn,
-                                                currentImgAlign === 'center' && { backgroundColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.08)' }
-                                            ]}
-                                            onPress={() => {
-                                                yjsEditorRef.current?.setImageAlign('center');
-                                                setImageCoords(prev => prev ? { ...prev, attrs: { ...prev.attrs, textAlign: 'center' } } : null);
-                                            }}
-                                            activeOpacity={0.7}
-                                        >
-                                            <AlignCenter size={16} color={currentImgAlign === 'center' ? accent.primary : (isDark ? '#E4E4E7' : '#27272A')} />
-                                        </TouchableOpacity>
-                                        <TouchableOpacity
-                                            style={[
-                                                styles.floatingMenuBtn,
-                                                currentImgAlign === 'right' && { backgroundColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.08)' }
-                                            ]}
-                                            onPress={() => {
-                                                yjsEditorRef.current?.setImageAlign('right');
-                                                setImageCoords(prev => prev ? { ...prev, attrs: { ...prev.attrs, textAlign: 'right' } } : null);
-                                            }}
-                                            activeOpacity={0.7}
-                                        >
-                                            <AlignRight size={16} color={currentImgAlign === 'right' ? accent.primary : (isDark ? '#E4E4E7' : '#27272A')} />
-                                        </TouchableOpacity>
-                                        <View style={[styles.floatingMenuDivider, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.1)' }]} />
+                                            <View style={[styles.floatingMenuDivider, { backgroundColor: dividerColor, height: 18 }]} />
 
-                                        {/* Botón Caption (Pie de foto) */}
-                                        <TouchableOpacity
-                                            style={styles.floatingMenuBtn}
-                                            onPress={() => {
-                                                yjsEditorRef.current?.toggleCaption ? yjsEditorRef.current.toggleCaption() : yjsEditorRef.current?.injectJS?.('window.veyraToggleCaption && window.veyraToggleCaption()');
-                                                setImageCoords(null);
+                                            <TouchableOpacity
+                                                style={[
+                                                    styles.floatingMenuBtn,
+                                                    { width: 34, height: 34, borderRadius: 17 },
+                                                    currentImgAlign === 'left' && { backgroundColor: activeIconBg }
+                                                ]}
+                                                onPress={() => {
+                                                    yjsEditorRef.current?.setImageAlign('left');
+                                                    setImageCoords(prev => prev ? { ...prev, attrs: { ...prev.attrs, textAlign: 'left' } } : null);
+                                                }}
+                                                activeOpacity={0.7}
+                                            >
+                                                <AlignLeft size={15} color={currentImgAlign === 'left' ? accent.primary : textMainColor} />
+                                            </TouchableOpacity>
+                                            <TouchableOpacity
+                                                style={[
+                                                    styles.floatingMenuBtn,
+                                                    { width: 34, height: 34, borderRadius: 17 },
+                                                    currentImgAlign === 'center' && { backgroundColor: activeIconBg }
+                                                ]}
+                                                onPress={() => {
+                                                    yjsEditorRef.current?.setImageAlign('center');
+                                                    setImageCoords(prev => prev ? { ...prev, attrs: { ...prev.attrs, textAlign: 'center' } } : null);
+                                                }}
+                                                activeOpacity={0.7}
+                                            >
+                                                <AlignCenter size={15} color={currentImgAlign === 'center' ? accent.primary : textMainColor} />
+                                            </TouchableOpacity>
+                                            <TouchableOpacity
+                                                style={[
+                                                    styles.floatingMenuBtn,
+                                                    { width: 34, height: 34, borderRadius: 17 },
+                                                    currentImgAlign === 'right' && { backgroundColor: activeIconBg }
+                                                ]}
+                                                onPress={() => {
+                                                    yjsEditorRef.current?.setImageAlign('right');
+                                                    setImageCoords(prev => prev ? { ...prev, attrs: { ...prev.attrs, textAlign: 'right' } } : null);
+                                                }}
+                                                activeOpacity={0.7}
+                                            >
+                                                <AlignRight size={15} color={currentImgAlign === 'right' ? accent.primary : textMainColor} />
+                                            </TouchableOpacity>
+
+                                            {isFreeWrap && (
+                                                <>
+                                                    <View style={[styles.floatingMenuDivider, { backgroundColor: dividerColor, height: 18 }]} />
+                                                    <TouchableOpacity
+                                                        style={[
+                                                            styles.imageTooltipPillBtn,
+                                                            { flexDirection: 'row', gap: 4 },
+                                                            currentPosMode === 'page' && { backgroundColor: activePillBg, borderColor: accent.primary, borderWidth: 1 }
+                                                        ]}
+                                                        onPress={() => {
+                                                            yjsEditorRef.current?.toggleImagePosMode();
+                                                            setImageCoords(prev => prev ? {
+                                                                ...prev,
+                                                                attrs: {
+                                                                    ...prev.attrs,
+                                                                    posMode: currentPosMode === 'page' ? 'paragraph' : 'page'
+                                                                }
+                                                            } : null);
+                                                        }}
+                                                        activeOpacity={0.7}
+                                                    >
+                                                        <Pin size={12} color={currentPosMode === 'page' ? accent.primary : textMainColor} />
+                                                        <Text style={[styles.imageTooltipBtnText, { color: currentPosMode === 'page' ? accent.primary : textMainColor }]}>
+                                                            {currentPosMode === 'page' ? 'Fijo' : 'Con texto'}
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                    <TouchableOpacity
+                                                        style={[styles.floatingMenuBtn, { width: 32, height: 32, borderRadius: 16 }]}
+                                                        onPress={() => yjsEditorRef.current?.stepImageZOrder(1)}
+                                                        activeOpacity={0.7}
+                                                    >
+                                                        <ArrowUp size={15} color={textMainColor} />
+                                                    </TouchableOpacity>
+                                                    <TouchableOpacity
+                                                        style={[styles.floatingMenuBtn, { width: 32, height: 32, borderRadius: 16 }]}
+                                                        onPress={() => yjsEditorRef.current?.stepImageZOrder(-1)}
+                                                        activeOpacity={0.7}
+                                                    >
+                                                        <ArrowDown size={15} color={textMainColor} />
+                                                    </TouchableOpacity>
+                                                    <TouchableOpacity
+                                                        style={[styles.floatingMenuBtn, { width: 32, height: 32, borderRadius: 16 }]}
+                                                        onPress={() => yjsEditorRef.current?.resetImagePos()}
+                                                        activeOpacity={0.7}
+                                                    >
+                                                        <RotateCcw size={14} color={textMainColor} />
+                                                    </TouchableOpacity>
+                                                </>
+                                            )}
+                                        </ScrollView>
+
+                                        <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: dividerColor, marginHorizontal: 10, marginVertical: 3 }} />
+
+                                        {/* Fila 2: Tamaño (%) y Acciones */}
+                                        <ScrollView
+                                            horizontal
+                                            showsHorizontalScrollIndicator={false}
+                                            style={{ flexGrow: 0 }}
+                                            contentContainerStyle={{
+                                                paddingHorizontal: 10,
+                                                paddingVertical: 2,
+                                                gap: 4,
+                                                flexDirection: 'row',
+                                                alignItems: 'center',
                                             }}
-                                            activeOpacity={0.7}
                                         >
-                                            <MessageSquare size={16} color={isDark ? '#E4E4E7' : '#27272A'} />
-                                        </TouchableOpacity>
-                                        <View style={[styles.floatingMenuDivider, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.1)' }]} />
+                                            {([25, 50, 75, 100] as const).map((pct) => (
+                                                <TouchableOpacity
+                                                    key={pct}
+                                                    style={[
+                                                        styles.imageTooltipPillBtn,
+                                                        currentImgWidth === pct && { backgroundColor: accent.primary }
+                                                    ]}
+                                                    onPress={() => {
+                                                        yjsEditorRef.current?.setImageSize(pct);
+                                                        setImageCoords(prev => prev ? { ...prev, attrs: { ...prev.attrs, width: pct } } : null);
+                                                    }}
+                                                    activeOpacity={0.7}
+                                                >
+                                                    <Text style={[styles.imageTooltipBtnText, { color: currentImgWidth === pct ? '#FFFFFF' : textMainColor }]}>
+                                                        {pct}%
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            ))}
 
-                                        {/* Botón Replace (Reemplazar imagen) */}
-                                        <TouchableOpacity
-                                            style={styles.floatingMenuBtn}
-                                            onPress={async () => {
-                                                try {
-                                                    const result = await ImagePicker.launchImageLibraryAsync({
-                                                        mediaTypes: ['images'],
-                                                        quality: 1,
-                                                    });
-                                                    if (result.canceled || !result.assets || !result.assets[0]) return;
-                                                    const asset = result.assets[0];
-                                                    const currentImageUrl = imageCoords.url;
-                                                    setImageCoords(null);
+                                            <View style={[styles.floatingMenuDivider, { backgroundColor: dividerColor, height: 18 }]} />
 
-                                                    const activeNoteId = id && id !== 'create' ? id : undefined;
-                                                    if (!activeNoteId) return;
-                                                    const ext = asset.uri.split('.').pop() || 'webp';
-                                                    const fileName = `replaced_${Date.now()}.${ext}`;
-                                                    const uploaded = await StorageService.uploadAttachment(
-                                                        asset.uri,
-                                                        'note',
-                                                        activeNoteId,
-                                                        {
-                                                            fileName,
-                                                            mimeType: asset.mimeType || undefined,
+                                            {/* Botón Caption (Pie de foto) */}
+                                            <TouchableOpacity
+                                                style={[
+                                                    styles.floatingMenuBtn,
+                                                    { width: 34, height: 34, borderRadius: 17 },
+                                                    Boolean(imageCoords.attrs?.caption) && { backgroundColor: activeIconBg }
+                                                ]}
+                                                onPress={() => {
+                                                    yjsEditorRef.current?.toggleCaption ? yjsEditorRef.current.toggleCaption() : yjsEditorRef.current?.injectJS?.('window.veyraToggleCaption && window.veyraToggleCaption()');
+                                                }}
+                                                activeOpacity={0.7}
+                                            >
+                                                <MessageSquare size={15} color={imageCoords.attrs?.caption ? accent.primary : textMainColor} />
+                                            </TouchableOpacity>
+
+                                            {/* Botón Replace (Reemplazar imagen) */}
+                                            <TouchableOpacity
+                                                style={[styles.floatingMenuBtn, { width: 34, height: 34, borderRadius: 17 }]}
+                                                onPress={async () => {
+                                                    try {
+                                                        const result = await ImagePicker.launchImageLibraryAsync({
+                                                            mediaTypes: ['images'],
+                                                            quality: 1,
+                                                        });
+                                                        if (result.canceled || !result.assets || !result.assets[0]) return;
+                                                        const asset = result.assets[0];
+                                                        const currentImageUrl = imageCoords.url;
+                                                        setImageCoords(null);
+
+                                                        const activeNoteId = id && id !== 'create' ? id : undefined;
+                                                        if (!activeNoteId) return;
+                                                        const ext = asset.uri.split('.').pop() || 'webp';
+                                                        const fileName = `replaced_${Date.now()}.${ext}`;
+                                                        const uploaded = await StorageService.uploadAttachment(
+                                                            asset.uri,
+                                                            'note',
+                                                            activeNoteId,
+                                                            {
+                                                                fileName,
+                                                                mimeType: asset.mimeType || undefined,
+                                                            }
+                                                        );
+                                                        void useSubscriptionStore.getState().refresh();
+                                                        const newUrl = uploaded.attachment_uri;
+                                                        if (newUrl) {
+                                                            yjsEditorRef.current?.replaceImageSrc(currentImageUrl, newUrl);
+                                                            if (
+                                                                currentImageUrl &&
+                                                                (isVeyraAttachmentUri(currentImageUrl) || currentImageUrl.includes('attachments'))
+                                                            ) {
+                                                                StorageService.deleteFile(currentImageUrl).catch(e =>
+                                                                    console.warn('[Mobile] Error eliminando imagen antigua tras replace:', e)
+                                                                );
+                                                            }
                                                         }
-                                                    );
-                                                    const newUrl = uploaded.attachment_uri;
-                                                    if (newUrl) {
-                                                        yjsEditorRef.current?.replaceImageSrc(currentImageUrl, newUrl);
+                                                    } catch (err) {
                                                         if (
-                                                            currentImageUrl &&
-                                                            (isVeyraAttachmentUri(currentImageUrl) || currentImageUrl.includes('attachments'))
+                                                            err instanceof MobileStorageUploadError &&
+                                                            (err.code === 'QUOTA_EXCEEDED' || err.code === 'FILE_TOO_LARGE')
                                                         ) {
-                                                            StorageService.deleteFile(currentImageUrl).catch(e =>
-                                                                console.warn('[Mobile] Error eliminando imagen antigua tras replace:', e)
-                                                            );
+                                                            const sub = useSubscriptionStore.getState();
+                                                            void sub.refresh();
+                                                            sub.openUpgradeModal({
+                                                                feature: 'storage',
+                                                                title:
+                                                                    err.code === 'FILE_TOO_LARGE'
+                                                                        ? 'Archivo demasiado grande para el plan Free'
+                                                                        : 'Límite de almacenamiento alcanzado',
+                                                                description: err.message,
+                                                                usageLabel: `${formatBytesMiB(sub.usage.storage.used_bytes + sub.usage.storage.reserved_bytes)} / ${formatBytesMiB(sub.usage.storage.quota_bytes)}`,
+                                                            });
+                                                            return;
                                                         }
+                                                        console.warn('[Mobile] Error en reemplazo de imagen:', err);
                                                     }
-                                                } catch (err) {
-                                                    console.warn('[Mobile] Error en reemplazo de imagen:', err);
-                                                }
-                                            }}
-                                            activeOpacity={0.7}
-                                        >
-                                            <Replace size={16} color={isDark ? '#E4E4E7' : '#27272A'} />
-                                        </TouchableOpacity>
-                                        <View style={[styles.floatingMenuDivider, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.1)' }]} />
+                                                }}
+                                                activeOpacity={0.7}
+                                            >
+                                                <Replace size={15} color={textMainColor} />
+                                            </TouchableOpacity>
 
-                                        {/* Botón Download (Descargar y compartir imagen) */}
-                                        <TouchableOpacity
-                                            style={styles.floatingMenuBtn}
-                                            onPress={async () => {
-                                                try {
-                                                    const currentImageUrl = imageCoords.url;
+                                            {/* Botón Download (Descargar y compartir imagen) */}
+                                            <TouchableOpacity
+                                                style={[styles.floatingMenuBtn, { width: 34, height: 34, borderRadius: 17 }]}
+                                                onPress={async () => {
+                                                    try {
+                                                        const currentImageUrl = imageCoords.url;
+                                                        setImageCoords(null);
+                                                        const downloadUrl = isVeyraAttachmentUri(currentImageUrl)
+                                                            ? await resolveAttachmentUri(currentImageUrl)
+                                                            : currentImageUrl;
+                                                        const dir = FileSystem.cacheDirectory || FileSystem.documentDirectory || '';
+                                                        const fileUri = dir + 'image_' + Date.now() + '.webp';
+                                                        await FileSystem.downloadAsync(downloadUrl, fileUri);
+                                                        await Sharing.shareAsync(fileUri, { mimeType: 'image/webp' });
+                                                    } catch (err) {
+                                                        console.warn('[Mobile] Error descargando imagen:', err);
+                                                    }
+                                                }}
+                                                activeOpacity={0.7}
+                                            >
+                                                <Download size={15} color={textMainColor} />
+                                            </TouchableOpacity>
+
+                                            <TouchableOpacity
+                                                style={[styles.floatingMenuBtn, { width: 34, height: 34, borderRadius: 17 }]}
+                                                onPress={() => {
+                                                    const oldUrl = imageCoords.url;
+                                                    yjsEditorRef.current?.deleteImage();
                                                     setImageCoords(null);
-                                                    const downloadUrl = isVeyraAttachmentUri(currentImageUrl)
-                                                        ? await resolveAttachmentUri(currentImageUrl)
-                                                        : currentImageUrl;
-                                                    const dir = FileSystem.cacheDirectory || FileSystem.documentDirectory || '';
-                                                    const fileUri = dir + 'image_' + Date.now() + '.webp';
-                                                    await FileSystem.downloadAsync(downloadUrl, fileUri);
-                                                    await Sharing.shareAsync(fileUri, { mimeType: 'image/webp' });
-                                                } catch (err) {
-                                                    console.warn('[Mobile] Error descargando imagen:', err);
-                                                }
-                                            }}
-                                            activeOpacity={0.7}
-                                        >
-                                            <Download size={16} color={isDark ? '#E4E4E7' : '#27272A'} />
-                                        </TouchableOpacity>
-                                        <View style={[styles.floatingMenuDivider, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.1)' }]} />
+                                                    if (oldUrl && (isVeyraAttachmentUri(oldUrl) || oldUrl.includes('attachments'))) {
+                                                        StorageService.deleteFile(oldUrl).catch(e => console.warn('[Mobile] Error eliminando imagen de storage:', e));
+                                                    }
+                                                }}
+                                                activeOpacity={0.7}
+                                            >
+                                                <Trash2 size={15} color="#EF4444" />
+                                            </TouchableOpacity>
 
-                                        <TouchableOpacity
-                                            style={styles.floatingMenuBtn}
-                                            onPress={() => {
-                                                const oldUrl = imageCoords.url;
-                                                yjsEditorRef.current?.deleteImage();
-                                                setImageCoords(null);
-                                                if (oldUrl && (isVeyraAttachmentUri(oldUrl) || oldUrl.includes('attachments'))) {
-                                                    StorageService.deleteFile(oldUrl).catch(e => console.warn('[Mobile] Error eliminando imagen de storage:', e));
-                                                }
-                                            }}
-                                            activeOpacity={0.7}
-                                        >
-                                            <Trash2 size={16} color="#EF4444" />
-                                        </TouchableOpacity>
-                                        <View style={[styles.floatingMenuDivider, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.1)' }]} />
+                                            <TouchableOpacity
+                                                style={[styles.floatingMenuBtn, { width: 34, height: 34, borderRadius: 17 }]}
+                                                onPress={() => {
+                                                    const targetUrl = imageCoords.url;
+                                                    setImageCoords(null);
+                                                    void openFullscreenImage(targetUrl);
+                                                }}
+                                                activeOpacity={0.7}
+                                            >
+                                                <Eye size={15} color={accent.primary} />
+                                            </TouchableOpacity>
 
-                                        <TouchableOpacity
-                                            style={styles.floatingMenuBtn}
-                                            onPress={() => {
-                                                const targetUrl = imageCoords.url;
-                                                setImageCoords(null);
-                                                void openFullscreenImage(targetUrl);
-                                            }}
-                                            activeOpacity={0.7}
-                                        >
-                                            <Eye size={16} color={accent.primary} />
-                                        </TouchableOpacity>
-                                        <View style={[styles.floatingMenuDivider, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.1)' }]} />
-                                        <TouchableOpacity
-                                            style={styles.floatingMenuBtn}
-                                            onPress={() => setImageCoords(null)}
-                                            activeOpacity={0.7}
-                                        >
-                                            <X size={16} color={isDark ? '#A1A1AA' : '#71717A'} />
-                                        </TouchableOpacity>
-                                    </ScrollView>
+                                            <TouchableOpacity
+                                                style={[styles.floatingMenuBtn, { width: 34, height: 34, borderRadius: 17 }]}
+                                                onPress={() => setImageCoords(null)}
+                                                activeOpacity={0.7}
+                                            >
+                                                <X size={15} color={isDark ? '#A1A1AA' : '#71717A'} />
+                                            </TouchableOpacity>
+                                        </ScrollView>
+                                    </View>
                                 ) : (
                                     <View
                                         style={{
@@ -3435,8 +3572,25 @@ export default function NoteDetailAndEditScreen() {
                                                             mimeType: 'image/jpeg',
                                                         }
                                                     );
+                                                    void useSubscriptionStore.getState().refresh();
                                                     finalUrl = uploaded.attachment_uri;
                                                 } catch (err) {
+                                                    if (
+                                                        err instanceof MobileStorageUploadError &&
+                                                        (err.code === 'QUOTA_EXCEEDED' || err.code === 'FILE_TOO_LARGE')
+                                                    ) {
+                                                        const sub = useSubscriptionStore.getState();
+                                                        void sub.refresh();
+                                                        sub.openUpgradeModal({
+                                                            feature: 'storage',
+                                                            title:
+                                                                err.code === 'FILE_TOO_LARGE'
+                                                                    ? 'Archivo demasiado grande para el plan Free'
+                                                                    : 'Límite de almacenamiento alcanzado',
+                                                            description: err.message,
+                                                            usageLabel: `${formatBytesMiB(sub.usage.storage.used_bytes + sub.usage.storage.reserved_bytes)} / ${formatBytesMiB(sub.usage.storage.quota_bytes)}`,
+                                                        });
+                                                    }
                                                     console.warn('[Yjs Image Upload] Error subiendo imagen directa a Supabase:', err);
                                                 }
                                             }

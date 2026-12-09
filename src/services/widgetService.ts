@@ -32,6 +32,7 @@ export interface WidgetAgendaItem {
     location?: string;
     priority?: number;
     dayLabel?: string;
+    linkedEventTitle?: string;
 }
 
 export function formatDayLabel(timeMs: number): string {
@@ -215,7 +216,7 @@ export const WidgetService = {
                 try {
                     const db = await getDB();
                     reminderList = await db.getAllAsync<Reminder>(
-                        `SELECT id, title, due_date_ms, control_level, status, priority, deleted
+                        `SELECT id, title, due_date_ms, control_level, status, priority, deleted, event_id
                          FROM reminders 
                          WHERE (status = 'pending' OR status = 'snoozed') AND deleted = 0 
                          ORDER BY due_date_ms ASC 
@@ -309,6 +310,13 @@ export const WidgetService = {
                 }
             }
 
+            const eventTitleById = new Map<string, string>();
+            for (const ev of allRawEvents) {
+                if (!ev.deleted && ev.id && ev.title) {
+                    eventTitleById.set(ev.id, ev.title);
+                }
+            }
+
             const reminderItems: WidgetAgendaItem[] = reminderList
                 .filter(r => !r.deleted && (r.status === 'pending' || r.status === 'snoozed'))
                 .map(r => ({
@@ -320,6 +328,7 @@ export const WidgetService = {
                     status: r.status,
                     priority: r.priority ?? 1,
                     dayLabel: formatDayLabel(r.due_date_ms),
+                    linkedEventTitle: r.event_id ? (eventTitleById.get(r.event_id) || '') : '',
                 }));
 
             // Determinar si un evento está cursando (en curso ahora mismo)

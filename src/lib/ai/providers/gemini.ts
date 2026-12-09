@@ -1,6 +1,8 @@
 import { supabase } from '../../supabase';
 import { AIProvider, ToolDefinition, validateInputLimits } from './provider';
 import { AIInput, AIOutput, AIError, AI_MODELS } from '../types';
+import { getClientTimezone, useSubscriptionStore } from '../../../store/useSubscriptionStore';
+import { toast } from '../../toast';
 
 /**
  * GeminiProvider
@@ -24,8 +26,12 @@ export class GeminiProvider implements AIProvider {
     }
 
     try {
+      const requestPayload = {
+        ...payload,
+        timezone: payload.timezone ?? getClientTimezone(),
+      };
       const { data, error } = await supabase.functions.invoke(this.functionName, {
-        body: payload,
+        body: requestPayload,
       });
 
       if (error) {
@@ -39,6 +45,16 @@ export class GeminiProvider implements AIProvider {
           userMessage: 'No se recibió respuesta del servicio de inteligencia artificial.',
           retryable: true,
         } as AIError;
+      }
+
+      const usage = (data as any)?.usage;
+      if (usage) {
+        void useSubscriptionStore.getState().refresh();
+        if (usage.warning_80pct && usage.tier !== 'pro') {
+          toast.info(
+            `Has usado ${usage.daily_used} de ${usage.daily_limit} créditos de IA hoy.`
+          );
+        }
       }
 
       return data as T;
@@ -217,18 +233,55 @@ export class GeminiProvider implements AIProvider {
 
   private async handleBackendError(error: any): Promise<AIError> {
     let serverDetail = '';
+    let serverCode: string | undefined;
+    let serverUsage: any;
     try {
       if (error?.context && typeof error.context.json === 'function') {
         const body = await error.context.json();
         if (body?.error) serverDetail = String(body.error);
         if (body?.message) serverDetail = serverDetail ? `${serverDetail} - ${body.message}` : String(body.message);
+        if (typeof body?.code === 'string') serverCode = body.code;
+        if (body?.usage) serverUsage = body.usage;
       }
     } catch {
       // Ignorar si no se pudo parsear json
     }
 
     const status = error.status || error.statusCode || error.context?.status;
-    console.error('[GeminiProvider] Edge Function Error:', { status, message: error.message, detail: serverDetail });
+    console.error('[GeminiProvider] Edge Function Error:', { status, message: error.message, detail: serverDetail, serverCode });
+
+    if (
+      serverCode === 'AI_QUOTA_EXCEEDED' ||
+      serverCode === 'AI_MULTIMODAL_LIMIT' ||
+      serverCode === 'PRO_REQUIRED'
+    ) {
+      const store = useSubscriptionStore.getState();
+      void store.refresh();
+      const usageLabel =
+        serverCode === 'AI_MULTIMODAL_LIMIT' && serverUsage
+          ? `${serverUsage.multimodal_used ?? 0} / ${serverUsage.multimodal_limit ?? 3} análisis multimodales este mes`
+          : serverUsage?.daily_limit
+            ? `${serverUsage.daily_used ?? 0} / ${serverUsage.daily_limit} créditos hoy`
+            : undefined;
+      store.openUpgradeModal({
+        feature: serverCode === 'AI_MULTIMODAL_LIMIT' ? 'ai_multimodal' : 'ai_credits',
+        title:
+          serverCode === 'PRO_REQUIRED'
+            ? 'Función exclusiva de Veyra Pro'
+            : serverCode === 'AI_MULTIMODAL_LIMIT'
+              ? 'Pruebas multimodales agotadas este mes'
+              : 'Límite de créditos de IA alcanzado',
+        description: serverDetail || 'Has alcanzado el límite de uso de IA de tu plan.',
+        usageLabel,
+      });
+
+      return {
+        code: serverCode === 'PRO_REQUIRED' ? 'auth_error' : 'rate_limit',
+        message: serverDetail || error.message || 'AI plan limit exceeded',
+        userMessage: serverDetail || 'Has alcanzado el límite de uso de IA de tu plan.',
+        retryable: false,
+      };
+    }
 
     const fullErrorStr = `${serverDetail} ${error?.message || ''}`;
     const userMessage = this.getFriendlyErrorMessage(fullErrorStr, status);

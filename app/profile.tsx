@@ -38,7 +38,6 @@ import {
 } from '@tamagui/lucide-icons';
 
 import { useStore } from '../src/store/useStore';
-import { getDB } from '../src/db';
 import { AccountDeletionService } from '../src/services/accountDeletionService';
 import { useVeyraTheme } from '../src/theme/useVeyraTheme';
 import { VeyraSurface } from '../src/components/ui/VeyraSurface';
@@ -47,20 +46,43 @@ import { VeyraButton } from '../src/components/ui/VeyraButton';
 import { VeyraSectionHeader } from '../src/components/ui/VeyraSectionHeader';
 import { VeyraBadge } from '../src/components/ui/VeyraBadge';
 import { supabase } from '../src/lib/supabase';
+import { useSubscriptionStore } from '../src/store/useSubscriptionStore';
+import { PlanUsageSection } from '../src/components/subscription/PlanUsageSection';
 
 const AVATAR_PRESETS = [
-    { id: 'rocket', emoji: '🚀', label: 'Impulso' },
-    { id: 'zap', emoji: '⚡', label: 'Enfoque' },
-    { id: 'target', emoji: '🎯', label: 'Objetivo' },
-    { id: 'zen', emoji: '🧘', label: 'Calma' },
-    { id: 'coffee', emoji: '☕', label: 'Productivo' },
-    { id: 'art', emoji: '🎨', label: 'Creativo' },
+    // Alegres y amigables
+    { id: 'smile', emoji: '😊', label: 'Alegre' },
+    { id: 'cool', emoji: '😎', label: 'Relax' },
+    { id: 'sparkles', emoji: '✨', label: 'Brillo' },
     { id: 'star', emoji: '🌟', label: 'Estrella' },
-    { id: 'shield', emoji: '🛡️', label: 'Disciplina' },
+    { id: 'happy', emoji: '😄', label: 'Feliz' },
+    { id: 'peace', emoji: '✌️', label: 'Paz' },
+    { id: 'grin', emoji: '😁', label: 'Sonrisa' },
+    { id: 'yum', emoji: '😋', label: 'Buena onda' },
+    // Tranquilos o aesthetic
+    { id: 'moon', emoji: '🌙', label: 'Luna' },
+    { id: 'cloud', emoji: '☁️', label: 'Nube' },
+    { id: 'herb', emoji: '🌿', label: 'Natural' },
+    { id: 'candle', emoji: '🕯️', label: 'Calma' },
+    { id: 'bubbles', emoji: '🫧', label: 'Suave' },
+    { id: 'white_heart', emoji: '🤍', label: 'Puro' },
+    { id: 'pink_heart', emoji: '🩷', label: 'Rosa' },
+    { id: 'rose', emoji: '🌹', label: 'Rosa' },
+    // Hobbies y comida
+    { id: 'headphones', emoji: '🎧', label: 'Música' },
+    { id: 'game', emoji: '🎮', label: 'Gaming' },
+    { id: 'book', emoji: '📚', label: 'Lectura' },
+    { id: 'coffee', emoji: '☕', label: 'Café' },
+    { id: 'art', emoji: '🎨', label: 'Arte' },
+    { id: 'pizza', emoji: '🍕', label: 'Pizza' },
+    // Con actitud o misteriosos
+    { id: 'black_heart', emoji: '🖤', label: 'Actitud' },
+    { id: 'butterfly', emoji: '🦋', label: 'Libre' },
     { id: 'fire', emoji: '🔥', label: 'Energía' },
-    { id: 'light', emoji: '💡', label: 'Ideas' },
-    { id: 'lion', emoji: '🦁', label: 'Fuerza' },
-    { id: 'book', emoji: '📚', label: 'Constante' },
+    { id: 'dizzy', emoji: '💫', label: 'Chispa' },
+    { id: 'shades', emoji: '🕶️', label: 'Estilo' },
+    { id: 'planet', emoji: '🪐', label: 'Cósmico' },
+    { id: 'unicorn', emoji: '🦄', label: 'Único' },
 ];
 
 export default function ProfileScreen() {
@@ -77,21 +99,20 @@ export default function ProfileScreen() {
         setUserEmail,
         setUserAvatar,
         session,
-        isPremium,
+        isPremium: storeIsPremium,
         signOut,
         cloudSyncEnabled,
         isSyncing,
         lastSyncTime,
         triggerSync,
     } = useStore();
+    const subscriptionIsPremium = useSubscriptionStore((s) => s.isPremium);
+    const isPremium = subscriptionIsPremium || storeIsPremium;
 
     const [name, setName] = useState('');
     const [email, setEmail] = useState('');
+    const [isEditingProfile, setIsEditingProfile] = useState(false);
     const [showAvatarModal, setShowAvatarModal] = useState(false);
-    const [miniOverview, setMiniOverview] = useState({
-        totalCompleted: 0,
-        totalNotes: 0,
-    });
 
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [deleteConfirmText, setDeleteConfirmText] = useState('');
@@ -129,44 +150,20 @@ export default function ProfileScreen() {
         }
     };
 
-    const hasChanges = useMemo(() => {
-        const effectiveName = userName || session?.user?.user_metadata?.full_name || session?.user?.email?.split('@')[0] || '';
-        const effectiveEmail = userEmail || session?.user?.email || '';
-        const nameChanged = name.trim() !== effectiveName;
-        const emailChanged = email.trim() !== effectiveEmail;
-        return nameChanged || emailChanged;
-    }, [name, email, userName, userEmail, session]);
-
     useEffect(() => {
-        let isMounted = true;
-        async function loadQuickData() {
-            try {
-                const db = await getDB();
-                const [completedRes, notesRes] = await Promise.all([
-                    db.getFirstAsync<{ count: number }>('SELECT COUNT(*) as count FROM reminders WHERE completed = 1'),
-                    db.getFirstAsync<{ count: number }>('SELECT COUNT(*) as count FROM notes WHERE deleted_at IS NULL'),
-                ]);
-                if (isMounted) {
-                    setMiniOverview({
-                        totalCompleted: completedRes?.count || 0,
-                        totalNotes: notesRes?.count || 0,
-                    });
-                }
-            } catch (e) {
-                // Silenciar error no crítico
-            }
-        }
-        loadQuickData();
-
         const defaultName = userName || session?.user?.user_metadata?.full_name || session?.user?.email?.split('@')[0] || '';
         const defaultEmail = userEmail || session?.user?.email || '';
         setName(defaultName);
         setEmail(defaultEmail);
-
-        return () => {
-            isMounted = false;
-        };
     }, [userName, userEmail, session]);
+
+    const handleCancelEdit = () => {
+        const defaultName = userName || session?.user?.user_metadata?.full_name || session?.user?.email?.split('@')[0] || '';
+        const defaultEmail = userEmail || session?.user?.email || '';
+        setName(defaultName);
+        setEmail(defaultEmail);
+        setIsEditingProfile(false);
+    };
 
     const showToast = (type: 'success' | 'info' | 'error', title: string, message: string) => {
         if (type === 'success') {
@@ -208,6 +205,7 @@ export default function ProfileScreen() {
         }
 
         showToast('success', t('profile.toasts.profile_updated_title', 'Perfil guardado'), t('profile.toasts.profile_updated_msg', 'Tu información se ha actualizado'));
+        setIsEditingProfile(false);
     };
 
     const handleLogout = () => {
@@ -258,6 +256,25 @@ export default function ProfileScreen() {
             >
                 {/* ─── Hero Avatar & Identity Card ────────────────────── */}
                 <VeyraSurface level={1} radius="xl" style={styles.heroCard}>
+                    {!isEditingProfile && (
+                        <TouchableOpacity
+                            activeOpacity={0.75}
+                            onPress={() => setIsEditingProfile(true)}
+                            style={[
+                                styles.heroEditBtn,
+                                {
+                                    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)',
+                                },
+                            ]}
+                            accessibilityLabel="Editar nombre y correo"
+                        >
+                            <Edit3 size={14} color={colors.textSecondary as any} />
+                            <Text style={[styles.heroEditBtnText, { color: colors.textSecondary }]}>
+                                {t('common.edit', 'Editar')}
+                            </Text>
+                        </TouchableOpacity>
+                    )}
+
                     {/* Avatar with Customizer Button */}
                     <View style={styles.avatarWrapper}>
                         <TouchableOpacity
@@ -286,47 +303,84 @@ export default function ProfileScreen() {
                         </TouchableOpacity>
                     </View>
 
-                    {/* Nombre y Correo Principal */}
-                    <View style={styles.heroInfo}>
-                        <Text style={[styles.heroName, { color: colors.textPrimary, fontSize: typography.h2.fontSize }]}>
-                            {displayName}
-                        </Text>
-                        <Text style={[styles.heroEmail, { color: colors.textSecondary, fontSize: typography.body.fontSize }]}>
-                            {session?.user?.email || userEmail || t('profile.local_account', 'Cuenta Local')}
-                        </Text>
-                    </View>
-
-                    {/* Membresía: Pro vs Gratuito */}
-                    <TouchableOpacity
-                        activeOpacity={0.8}
-                        onPress={() => router.push('/upgrade')}
-                        style={[
-                            styles.membershipPill,
-                            {
-                                backgroundColor: isPremium ? 'rgba(245, 158, 11, 0.12)' : colors.surfaceElevated,
-                                borderColor: isPremium ? '#F59E0B' : colors.borderSubtle,
-                            }
-                        ]}
-                    >
-                        <Crown size={14} color={isPremium ? '#F59E0B' : colors.textMuted} />
-                        <Text
-                            style={[
-                                styles.membershipText,
-                                {
-                                    color: isPremium ? '#F59E0B' : colors.textSecondary,
-                                    fontSize: typography.caption.fontSize,
-                                }
-                            ]}
-                        >
-                            {isPremium ? t('profile.plan_pro', 'Kuraly Pro Activo') : t('profile.plan_free', 'Plan Básico')}
-                        </Text>
-                        {!isPremium && (
-                            <View style={[styles.upgradeChip, { backgroundColor: accent.primary }]}>
-                                <Text style={styles.upgradeChipText}>{t('profile.upgrade_cta', 'Mejorar')}</Text>
+                    {isEditingProfile ? (
+                        <View style={styles.inlineEditWrap}>
+                            <View style={styles.inlineInputBox}>
+                                <User size={15} color={colors.textMuted as any} />
+                                <TextInput
+                                    value={name}
+                                    onChangeText={setName}
+                                    placeholder={t('profile.full_name_placeholder', 'Tu nombre')}
+                                    placeholderTextColor={colors.textMuted}
+                                    style={[
+                                        styles.inlineInput,
+                                        { color: colors.textPrimary, fontSize: typography.body.fontSize },
+                                    ]}
+                                    selectionColor={accent.primary}
+                                />
                             </View>
-                        )}
-                    </TouchableOpacity>
+
+                            <View style={styles.inlineInputBox}>
+                                <Mail size={15} color={colors.textMuted as any} />
+                                <TextInput
+                                    value={email}
+                                    onChangeText={setEmail}
+                                    placeholder={t('profile.email_placeholder', 'tu@email.com')}
+                                    placeholderTextColor={colors.textMuted}
+                                    keyboardType="email-address"
+                                    autoCapitalize="none"
+                                    style={[
+                                        styles.inlineInput,
+                                        { color: colors.textPrimary, fontSize: typography.body.fontSize },
+                                    ]}
+                                    selectionColor={accent.primary}
+                                />
+                            </View>
+
+                            <View style={styles.inlineEditActions}>
+                                <TouchableOpacity
+                                    activeOpacity={0.75}
+                                    onPress={handleCancelEdit}
+                                    style={[
+                                        styles.inlineCancelBtn,
+                                        { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)' },
+                                    ]}
+                                >
+                                    <Text style={[styles.inlineCancelText, { color: colors.textSecondary }]}>
+                                        {t('common.cancel', 'Cancelar')}
+                                    </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    activeOpacity={0.8}
+                                    onPress={handleSave}
+                                    style={[styles.inlineSaveBtn, { backgroundColor: accent.primary }]}
+                                >
+                                    <Check size={14} color="#FFFFFF" />
+                                    <Text style={styles.inlineSaveText}>
+                                        {t('common.save', 'Guardar')}
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+                    ) : (
+                        /* Nombre y Correo Principal */
+                        <View style={styles.heroInfo}>
+                            <Text style={[styles.heroName, { color: colors.textPrimary, fontSize: typography.h2.fontSize }]}>
+                                {displayName}
+                            </Text>
+                            <Text style={[styles.heroEmail, { color: colors.textSecondary, fontSize: typography.body.fontSize }]}>
+                                {session?.user?.email || userEmail || t('profile.local_account', 'Cuenta Local')}
+                            </Text>
+                        </View>
+                    )}
                 </VeyraSurface>
+
+                {/* ─── Plan y Consumo Visual ──────────────────────────── */}
+                <VeyraSectionHeader title={t('profile.plan_and_usage', 'Plan y consumo')} />
+                <View style={{ marginBottom: 18 }}>
+                    <PlanUsageSection />
+                </View>
 
                 {/* ─── Estado de la Cuenta & Sincronización en la Nube ── */}
                 <VeyraSectionHeader title={t('profile.account_cloud', 'Cuenta & Nube')} />
@@ -427,93 +481,6 @@ export default function ProfileScreen() {
                     </VeyraSurface>
                 )}
 
-                {/* ─── Resumen Personal ────── */}
-                <VeyraSectionHeader title={t('profile.activity_summary', 'Resumen')} />
-
-                <VeyraSurface level={1} radius="lg" style={styles.summaryCard}>
-                    {/* Métricas clave en una sola fila compacta */}
-                    <View style={styles.summaryMetricsRow}>
-                        <View style={styles.summaryMetricItem}>
-                            <Text style={[styles.summaryMetricValue, { color: '#10B981' }]}>
-                                {miniOverview.totalCompleted}
-                            </Text>
-                            <Text style={[styles.summaryMetricLabel, { color: colors.textMuted, fontSize: typography.micro.fontSize }]}>
-                                {t('profile.completed_tasks', 'Cumplidos')}
-                            </Text>
-                        </View>
-
-                        <View style={[styles.verticalDivider, { backgroundColor: colors.borderSubtle }]} />
-
-                        <View style={styles.summaryMetricItem}>
-                            <Text style={[styles.summaryMetricValue, { color: accent.primary }]}>
-                                {miniOverview.totalNotes}
-                            </Text>
-                            <Text style={[styles.summaryMetricLabel, { color: colors.textMuted, fontSize: typography.micro.fontSize }]}>
-                                {t('notes.title', 'Notas')}
-                            </Text>
-                        </View>
-                    </View>
-                </VeyraSurface>
-
-                {/* ─── Formulario de Datos Personales ─────────────────── */}
-                <VeyraSectionHeader title={t('profile.edit_details', 'Datos de Contacto')} />
-
-                <VeyraSurface level={1} radius="lg" style={styles.formCard}>
-                    {/* Nombre */}
-                    <View style={styles.inputGroup}>
-                        <View style={styles.inputLabelRow}>
-                            <User size={14} color={colors.textMuted} />
-                            <Text style={[styles.inputLabelText, { color: colors.textMuted, fontSize: typography.micro.fontSize }]}>
-                                {t('profile.full_name', 'Nombre Completo')}
-                            </Text>
-                        </View>
-                        <TextInput
-                            value={name}
-                            onChangeText={setName}
-                            placeholder={t('profile.full_name_placeholder', 'Tu nombre')}
-                            placeholderTextColor={colors.textMuted}
-                            style={[
-                                styles.inputField,
-                                {
-                                    backgroundColor: colors.surfaceElevated,
-                                    borderColor: colors.borderSubtle,
-                                    color: colors.textPrimary,
-                                    fontSize: typography.body.fontSize,
-                                },
-                            ]}
-                            selectionColor={accent.primary}
-                        />
-                    </View>
-
-                    {/* Correo */}
-                    <View style={styles.inputGroup}>
-                        <View style={styles.inputLabelRow}>
-                            <Mail size={14} color={colors.textMuted} />
-                            <Text style={[styles.inputLabelText, { color: colors.textMuted, fontSize: typography.micro.fontSize }]}>
-                                {t('profile.email', 'Correo Electrónico')}
-                            </Text>
-                        </View>
-                        <TextInput
-                            value={email}
-                            onChangeText={setEmail}
-                            placeholder={t('profile.email_placeholder', 'tu@email.com')}
-                            placeholderTextColor={colors.textMuted}
-                            keyboardType="email-address"
-                            autoCapitalize="none"
-                            style={[
-                                styles.inputField,
-                                {
-                                    backgroundColor: colors.surfaceElevated,
-                                    borderColor: colors.borderSubtle,
-                                    color: colors.textPrimary,
-                                    fontSize: typography.body.fontSize,
-                                },
-                            ]}
-                            selectionColor={accent.primary}
-                        />
-                    </View>
-                </VeyraSurface>
-
                 {/* ─── Zona de Riesgo / Eliminación de Cuenta ─────────── */}
                 {isLogged && (
                     <>
@@ -561,27 +528,6 @@ export default function ProfileScreen() {
                     </>
                 )}
             </ScrollView>
-
-            {/* ─── Sticky Footer (Guardar Cambios) ───────────────────── */}
-            {hasChanges && (
-                <View
-                    style={[
-                        styles.stickyFooter,
-                        {
-                            backgroundColor: colors.surface,
-                            borderTopColor: colors.borderSubtle,
-                            paddingBottom: Math.max(insets.bottom, 16),
-                        },
-                    ]}
-                >
-                    <VeyraButton
-                        variant="primary"
-                        size="lg"
-                        label={t('profile.save_changes', 'Guardar Cambios')}
-                        onPress={handleSave}
-                    />
-                </View>
-            )}
 
             {/* ─── Modal de Selección de Avatar ───────────────────────── */}
             <Modal
@@ -639,33 +585,35 @@ export default function ProfileScreen() {
                         </TouchableOpacity>
 
                         {/* Grid de Emojis */}
-                        <View style={styles.avatarGrid}>
-                            {AVATAR_PRESETS.map(preset => {
-                                const isSelected = userAvatar === preset.emoji;
-                                return (
-                                    <TouchableOpacity
-                                        key={preset.id}
-                                        onPress={() => {
-                                            setUserAvatar(preset.emoji);
-                                            setShowAvatarModal(false);
-                                        }}
-                                        activeOpacity={0.7}
-                                        style={[
-                                            styles.avatarGridItem,
-                                            {
-                                                backgroundColor: isSelected ? `${accent.primary}20` : colors.surfaceElevated,
-                                                borderColor: isSelected ? accent.primary : colors.borderSubtle,
-                                            }
-                                        ]}
-                                    >
-                                        <Text style={styles.avatarGridEmoji}>{preset.emoji}</Text>
-                                        <Text style={[styles.avatarGridLabel, { color: colors.textMuted, fontSize: 10 }]}>
-                                            {preset.label}
-                                        </Text>
-                                    </TouchableOpacity>
-                                );
-                            })}
-                        </View>
+                        <ScrollView style={{ maxHeight: 240 }} showsVerticalScrollIndicator={false}>
+                            <View style={styles.avatarGrid}>
+                                {AVATAR_PRESETS.map(preset => {
+                                    const isSelected = userAvatar === preset.emoji;
+                                    return (
+                                        <TouchableOpacity
+                                            key={preset.id}
+                                            onPress={() => {
+                                                setUserAvatar(preset.emoji);
+                                                setShowAvatarModal(false);
+                                            }}
+                                            activeOpacity={0.7}
+                                            style={[
+                                                styles.avatarGridItem,
+                                                {
+                                                    backgroundColor: isSelected ? `${accent.primary}20` : colors.surfaceElevated,
+                                                    borderColor: isSelected ? accent.primary : colors.borderSubtle,
+                                                }
+                                            ]}
+                                        >
+                                            <Text style={styles.avatarGridEmoji}>{preset.emoji}</Text>
+                                            <Text style={[styles.avatarGridLabel, { color: colors.textMuted, fontSize: 10 }]}>
+                                                {preset.label}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
+                            </View>
+                        </ScrollView>
                     </TouchableOpacity>
                 </TouchableOpacity>
             </Modal>
@@ -797,6 +745,96 @@ const styles = StyleSheet.create({
         paddingVertical: 22,
         paddingHorizontal: 16,
         gap: 12,
+        position: 'relative',
+    },
+    heroEditBtn: {
+        position: 'absolute',
+        top: 14,
+        right: 14,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 10,
+        zIndex: 2,
+    },
+    heroEditBtnText: {
+        fontSize: 12,
+        fontWeight: '600',
+    },
+    inlineEditWrap: {
+        width: '100%',
+        gap: 8,
+        marginTop: 4,
+    },
+    inlineInputBox: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 9,
+        paddingHorizontal: 12,
+        paddingVertical: 9,
+        borderRadius: 12,
+        backgroundColor: 'rgba(128, 128, 128, 0.08)',
+    },
+    inlineInput: {
+        flex: 1,
+        padding: 0,
+    },
+    inlineEditActions: {
+        flexDirection: 'row',
+        gap: 8,
+        marginTop: 2,
+    },
+    inlineCancelBtn: {
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingVertical: 10,
+        borderRadius: 11,
+    },
+    inlineCancelText: {
+        fontSize: 13,
+        fontWeight: '600',
+    },
+    inlineSaveBtn: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        paddingVertical: 10,
+        borderRadius: 11,
+    },
+    inlineSaveText: {
+        color: '#FFFFFF',
+        fontSize: 13,
+        fontWeight: '700',
+    },
+    customEmojiRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        marginTop: 6,
+    },
+    customEmojiInput: {
+        flex: 1,
+        height: 40,
+        borderRadius: 11,
+        borderWidth: 1,
+        paddingHorizontal: 12,
+        fontSize: 15,
+    },
+    customEmojiBtn: {
+        height: 40,
+        paddingHorizontal: 14,
+        borderRadius: 11,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    customEmojiBtnText: {
+        fontSize: 13,
+        fontWeight: '700',
     },
     avatarWrapper: {
         position: 'relative',

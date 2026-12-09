@@ -15,6 +15,7 @@ import {
     useWindowDimensions,
     ActivityIndicator,
     Keyboard,
+    Linking,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
@@ -65,11 +66,20 @@ import {
     Paperclip,
     Users,
     Eye,
+    ExternalLink,
+    Link2,
 } from '@tamagui/lucide-icons';
 
-import { Subtask, Reminder } from '../../src/types/db';
+import { Subtask, Reminder, CalendarEvent } from '../../src/types/db';
 import { parseNotePages, extractPlainTextFromPages } from '../../src/utils/pageUtils';
 import { useStore } from '../../src/store/useStore';
+import { useEventsStore } from '../../src/store/useEventsStore';
+import { EventService } from '../../src/services/eventService';
+import {
+    isVeyraAttachmentUri,
+    resolveAttachmentUri,
+    useResolvedAttachmentSrc,
+} from '../../src/services/attachmentUriResolver';
 import { useVeyraTheme } from '../../src/theme/useVeyraTheme';
 import {
     VeyraSurface,
@@ -89,6 +99,7 @@ const reminderSharedTransition = SharedTransition.duration(320);
 
 function HtmlImageRenderer({ tnode }: any) {
     const { src, 'data-size': dataSize, 'data-align': dataAlign, 'data-rotate': dataRotate, 'data-flip': dataFlip } = tnode.attributes || {};
+    const { resolvedSrc } = useResolvedAttachmentSrc(src);
     if (!src) return null;
 
     const { width: windowWidth } = useWindowDimensions();
@@ -121,11 +132,12 @@ function HtmlImageRenderer({ tnode }: any) {
     const flip = parseInt(dataFlip || '1', 10) || 1;
 
     const [aspectRatio, setAspectRatio] = useState<number>(4 / 3);
+    const effectiveUri = resolvedSrc || src;
 
     useEffect(() => {
-        if (src) {
+        if (effectiveUri && !isVeyraAttachmentUri(effectiveUri)) {
             Image.getSize(
-                src,
+                effectiveUri,
                 (imgW, imgH) => {
                     if (imgW > 0 && imgH > 0) {
                         setAspectRatio(imgW / imgH);
@@ -134,12 +146,22 @@ function HtmlImageRenderer({ tnode }: any) {
                 () => { }
             );
         }
-    }, [src]);
+    }, [effectiveUri]);
+
+    if (isVeyraAttachmentUri(effectiveUri)) {
+        return (
+            <View style={{ width: '100%', alignItems: alignContainer, marginVertical: 12 }}>
+                <View style={{ width: targetWidth, height: 140, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(150,150,150,0.08)' }}>
+                    <ActivityIndicator size="small" />
+                </View>
+            </View>
+        );
+    }
 
     return (
         <View style={{ width: '100%', alignItems: alignContainer, marginVertical: 12 }}>
             <ExpoImage
-                source={{ uri: src }}
+                source={{ uri: effectiveUri }}
                 style={{
                     width: targetWidth,
                     aspectRatio: aspectRatio,
@@ -150,6 +172,59 @@ function HtmlImageRenderer({ tnode }: any) {
             />
         </View>
     );
+}
+
+const IMAGE_EXT_RE = /\.(jpg|jpeg|png|webp|gif|heic|bmp)(\?.*)?$/i;
+const HTTP_URL_RE = /^https?:\/\//i;
+
+function isImageAttachment(uri?: string, name?: string): boolean {
+    if (!uri || typeof uri !== 'string') return false;
+    const lowerUri = uri.toLowerCase();
+    const lowerName = (name || '').toLowerCase();
+    return (
+        lowerUri.includes('imagepicker') ||
+        IMAGE_EXT_RE.test(lowerUri) ||
+        IMAGE_EXT_RE.test(lowerName) ||
+        lowerUri.startsWith('data:image')
+    );
+}
+
+function normalizeExternalUrl(raw: string): string {
+    const trimmed = raw.trim();
+    if (/^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(trimmed)) {
+        return trimmed;
+    }
+    return `https://${trimmed}`;
+}
+
+function ResolvedAttachmentImage({
+    uri,
+    style,
+    indicatorColor,
+}: {
+    uri: string;
+    style: any;
+    indicatorColor: string;
+}) {
+    const { resolvedSrc, isLoading, error } = useResolvedAttachmentSrc(uri);
+
+    if (isLoading || (isVeyraAttachmentUri(uri) && !resolvedSrc && !error)) {
+        return (
+            <View style={[style, { alignItems: 'center', justifyContent: 'center' }]}>
+                <ActivityIndicator size="small" color={indicatorColor} />
+            </View>
+        );
+    }
+
+    if (error || !resolvedSrc) {
+        return (
+            <View style={[style, { alignItems: 'center', justifyContent: 'center', padding: 6 }]}>
+                <AlertTriangle size={18} color={indicatorColor} />
+            </View>
+        );
+    }
+
+    return <ExpoImage source={{ uri: resolvedSrc }} style={style} contentFit="cover" />;
 }
 
 const htmlRenderers = {
@@ -198,7 +273,47 @@ export default function ReminderDetailScreen() {
     const [galleryImages, setGalleryImages] = useState<{ uri: string }[]>([]);
     const [galleryIndex, setGalleryIndex] = useState(0);
     const [galleryVisible, setGalleryVisible] = useState(false);
+    const [openingAttachmentKey, setOpeningAttachmentKey] = useState<string | null>(null);
     const [isLoadingFallback, setIsLoadingFallback] = useState(!reminder);
+
+    const events = useEventsStore(state => state.events);
+    const [fetchedLinkedEvent, setFetchedLinkedEvent] = useState<CalendarEvent | null>(null);
+
+    const linkedEvent = useMemo(() => {
+        if (!reminder?.event_id) return null;
+        const fromStore = events.find(e => e.id === reminder.event_id && e.deleted !== 1);
+        if (fromStore) return fromStore;
+        if (fetchedLinkedEvent && fetchedLinkedEvent.id === reminder.event_id && fetchedLinkedEvent.deleted !== 1) {
+            return fetchedLinkedEvent;
+        }
+        return null;
+    }, [reminder?.event_id, events, fetchedLinkedEvent]);
+
+    useEffect(() => {
+        let cancelled = false;
+        const eventId = reminder?.event_id;
+        if (!eventId) {
+            setFetchedLinkedEvent(null);
+            return;
+        }
+        const fromStore = events.find(e => e.id === eventId && e.deleted !== 1);
+        if (fromStore) {
+            setFetchedLinkedEvent(fromStore);
+            return;
+        }
+        EventService.getEventById(eventId)
+            .then(ev => {
+                if (!cancelled) {
+                    setFetchedLinkedEvent(ev && ev.deleted !== 1 ? ev : null);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setFetchedLinkedEvent(null);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [reminder?.event_id, events]);
 
     useEffect(() => {
         if (!reminder && id) {
@@ -358,17 +473,7 @@ export default function ReminderDetailScreen() {
 
     const imageAttachments = parsedAttachments.filter(item => {
         const rawUri = item?.uri || (typeof item === 'string' ? item : '');
-        if (!rawUri || typeof rawUri !== 'string') return false;
-        const uri = rawUri.toLowerCase();
-        return (
-            uri.includes('imagepicker') ||
-            uri.endsWith('.jpg') ||
-            uri.endsWith('.png') ||
-            uri.endsWith('.jpeg') ||
-            uri.endsWith('.webp') ||
-            uri.startsWith('data:image') ||
-            uri.startsWith('file://')
-        );
+        return isImageAttachment(rawUri, item?.name);
     });
 
     const otherAttachments = parsedAttachments.filter(item => {
@@ -377,6 +482,23 @@ export default function ReminderDetailScreen() {
         if (!rawUri) return false;
         return !imageAttachments.includes(item);
     });
+
+    const parsedLinks = useMemo(() => {
+        if (!reminder?.links) return [];
+        try {
+            const parsed = JSON.parse(reminder.links);
+            if (!Array.isArray(parsed)) return [];
+            return parsed
+                .map((item: any, idx: number) => {
+                    const url = typeof item === 'string' ? item : (item?.url || item?.uri || '');
+                    const label = typeof item === 'string' ? '' : (item?.title || item?.name || '');
+                    return { url: String(url || '').trim(), label: String(label || '').trim(), key: `link_${idx}` };
+                })
+                .filter(item => Boolean(item.url));
+        } catch {
+            return [];
+        }
+    }, [reminder?.links]);
 
     // Subtasks parser (Hook must be called unconditionally)
     const parsedSubtasks: Subtask[] = useMemo(() => {
@@ -508,7 +630,7 @@ export default function ReminderDetailScreen() {
                 });
             }
 
-            msg += `\n— Kuraly`;
+            msg += `\n— Veyra`;
 
             await Share.share({
                 title: reminder.title,
@@ -583,23 +705,150 @@ export default function ReminderDetailScreen() {
         );
     };
 
-    const openAttachment = async (uri: string) => {
+    const openExternalLink = async (rawUrl: string) => {
+        const targetUrl = normalizeExternalUrl(rawUrl);
         try {
-            if (Platform.OS === 'android') {
-                const cUri = await FileSystem.getContentUriAsync(uri);
-                await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
-                    data: cUri,
-                    flags: 1,
-                });
-            } else if (await Sharing.isAvailableAsync()) {
-                await Sharing.shareAsync(uri);
+            const supported = await Linking.canOpenURL(targetUrl);
+            if (!supported) {
+                await Linking.openURL(targetUrl);
+                return;
             }
-        } catch {
-            if (await Sharing.isAvailableAsync()) {
-                await Sharing.shareAsync(uri);
-            }
+            await Linking.openURL(targetUrl);
+        } catch (err) {
+            console.warn('[ReminderDetail] Error opening external link:', err);
+            Alert.alert(
+                language === 'es' ? 'No se pudo abrir el enlace' : 'Could not open link',
+                language === 'es'
+                    ? 'Verifica que el enlace sea válido o que tengas un navegador instalado.'
+                    : 'Please check that the link is valid or that you have a browser installed.'
+            );
         }
     };
+
+    const openImageGallery = async (startIndex: number) => {
+        const resolved = await Promise.all(
+            imageAttachments.map(async (img) => {
+                try {
+                    const uri = isVeyraAttachmentUri(img.uri)
+                        ? await resolveAttachmentUri(img.uri)
+                        : img.uri;
+                    return { uri };
+                } catch {
+                    return { uri: img.uri };
+                }
+            })
+        );
+        setGalleryImages(resolved);
+        setGalleryIndex(startIndex);
+        setGalleryVisible(true);
+    };
+
+    const openLocalOrDataUri = async (targetUri: string, fileName?: string) => {
+        let localUri = targetUri;
+
+        if (targetUri.startsWith('data:')) {
+            const commaIdx = targetUri.indexOf(',');
+            if (commaIdx === -1) {
+                throw new Error('Invalid data URI');
+            }
+            const header = targetUri.slice(5, commaIdx);
+            const base64Data = targetUri.slice(commaIdx + 1);
+            const mime = header.split(';')[0] || 'application/octet-stream';
+            const extFromMime = mime.split('/')[1]?.replace(/[^a-zA-Z0-9]/g, '') || 'bin';
+            const safeName = (fileName || `attachment_${Date.now()}.${extFromMime}`).replace(/[^a-zA-Z0-9._-]/g, '_');
+            const cacheBase = FileSystem.cacheDirectory || FileSystem.documentDirectory;
+            if (!cacheBase) {
+                throw new Error('No cache directory available');
+            }
+            localUri = `${cacheBase}veyra_open_${Date.now()}_${safeName}`;
+            await FileSystem.writeAsStringAsync(localUri, base64Data, {
+                encoding: FileSystem.EncodingType.Base64,
+            });
+        }
+
+        if (Platform.OS === 'android') {
+            if (localUri.startsWith('content://')) {
+                await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+                    data: localUri,
+                    flags: 1,
+                });
+                return;
+            }
+            if (localUri.startsWith('file://')) {
+                const info = await FileSystem.getInfoAsync(localUri);
+                if (!info.exists) {
+                    throw new Error(language === 'es' ? 'El archivo ya no existe en el dispositivo.' : 'The file no longer exists on this device.');
+                }
+            }
+            const cUri = await FileSystem.getContentUriAsync(localUri);
+            await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+                data: cUri,
+                flags: 1,
+            });
+        } else if (await Sharing.isAvailableAsync()) {
+            await Sharing.shareAsync(localUri);
+        } else {
+            await Linking.openURL(localUri);
+        }
+    };
+
+    const openAttachment = async (rawUri: string, fileName?: string, itemKey?: string) => {
+        if (!rawUri) return;
+        const key = itemKey || rawUri;
+        setOpeningAttachmentKey(key);
+        try {
+            let targetUri = rawUri.trim();
+
+            if (isVeyraAttachmentUri(targetUri)) {
+                targetUri = await resolveAttachmentUri(targetUri);
+            }
+
+            if (HTTP_URL_RE.test(targetUri) || /^www\./i.test(targetUri)) {
+                await openExternalLink(targetUri);
+                return;
+            }
+
+            await openLocalOrDataUri(targetUri, fileName);
+        } catch (err: any) {
+            console.warn('[ReminderDetail] Error opening attachment:', err);
+            const fallbackMsg = err?.message || (
+                language === 'es'
+                    ? 'No se pudo abrir este archivo o enlace.'
+                    : 'Could not open this file or link.'
+            );
+            Alert.alert(
+                language === 'es' ? 'Error al abrir adjunto' : 'Error opening attachment',
+                fallbackMsg
+            );
+        } finally {
+            setOpeningAttachmentKey(prev => (prev === key ? null : prev));
+        }
+    };
+
+    const linkedEventOffsetLabel = useMemo(() => {
+        if (!linkedEvent || reminder?.offset_minutes === null || reminder?.offset_minutes === undefined) {
+            return null;
+        }
+        const offset = reminder.offset_minutes;
+        if (offset === 0) {
+            return language === 'es' ? 'Al inicio del evento' : 'At event start';
+        }
+        const abs = Math.abs(offset);
+        let amount = '';
+        if (abs % 1440 === 0) {
+            const d = abs / 1440;
+            amount = language === 'es' ? `${d} ${d === 1 ? 'día' : 'días'}` : `${d} ${d === 1 ? 'day' : 'days'}`;
+        } else if (abs % 60 === 0) {
+            const h = abs / 60;
+            amount = `${h}h`;
+        } else {
+            amount = `${abs} min`;
+        }
+        if (offset < 0) {
+            return language === 'es' ? `${amount} antes` : `${amount} before`;
+        }
+        return language === 'es' ? `${amount} después` : `${amount} after`;
+    }, [linkedEvent, reminder?.offset_minutes, language]);
 
     const controlColor = getControlLevelColor(reminder.control_level);
 
@@ -785,6 +1034,54 @@ export default function ReminderDetailScreen() {
 
                                 {!isReadOnly && <ChevronRight size={15} color={colors.textMuted} />}
                             </TouchableOpacity>
+
+                            {/* Linked Event Card */}
+                            {linkedEvent && (
+                                <TouchableOpacity
+                                    activeOpacity={0.72}
+                                    onPress={() => router.push({ pathname: '/events/[id]', params: { id: linkedEvent.id } } as any)}
+                                    style={[
+                                        styles.linkedEventCard,
+                                        {
+                                            backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(0, 0, 0, 0.03)',
+                                            borderColor: colors.borderSubtle,
+                                        },
+                                    ]}
+                                >
+                                    <View
+                                        style={[
+                                            styles.linkedEventAccentBar,
+                                            { backgroundColor: linkedEvent.color || accent.primary },
+                                        ]}
+                                    />
+                                    <View style={[styles.linkedEventIconWrap, { backgroundColor: `${linkedEvent.color || accent.primary}1F` }]}>
+                                        <Calendar size={15} color={linkedEvent.color || accent.primary} />
+                                    </View>
+                                    <View style={styles.linkedEventInfo}>
+                                        <View style={styles.linkedEventTopRow}>
+                                            <Text style={[styles.linkedEventKicker, { color: colors.textMuted }]}>
+                                                {language === 'es' ? 'EVENTO ENLAZADO' : 'LINKED EVENT'}
+                                            </Text>
+                                            {linkedEventOffsetLabel && (
+                                                <View style={[styles.linkedEventOffsetBadge, { backgroundColor: `${linkedEvent.color || accent.primary}1A` }]}>
+                                                    <Text style={[styles.linkedEventOffsetText, { color: linkedEvent.color || accent.primary }]}>
+                                                        {linkedEventOffsetLabel}
+                                                    </Text>
+                                                </View>
+                                            )}
+                                        </View>
+                                        <Text style={[styles.linkedEventTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+                                            {linkedEvent.title}
+                                        </Text>
+                                        <Text style={[styles.linkedEventMeta, { color: colors.textSecondary }]} numberOfLines={1}>
+                                            {linkedEvent.is_all_day
+                                                ? `${format(new Date(linkedEvent.start_time_ms), language === 'es' ? "d 'de' MMM, yyyy" : 'MMM d, yyyy', { locale })} • ${language === 'es' ? 'Todo el día' : 'All day'}`
+                                                : `${format(new Date(linkedEvent.start_time_ms), language === 'es' ? "d 'de' MMM • HH:mm" : 'MMM d • HH:mm', { locale })}${linkedEvent.end_time_ms > linkedEvent.start_time_ms ? ` - ${format(new Date(linkedEvent.end_time_ms), 'HH:mm', { locale })}` : ''}`}
+                                        </Text>
+                                    </View>
+                                    <ChevronRight size={15} color={colors.textMuted} />
+                                </TouchableOpacity>
+                            )}
                         </View>
 
                         <VeyraDivider style={{ opacity: 0.7 }} />
@@ -805,6 +1102,15 @@ export default function ReminderDetailScreen() {
                                                 .join('<hr style="border:none;height:16px;" />')
                                         }}
                                         renderers={htmlRenderers}
+                                        renderersProps={{
+                                            a: {
+                                                onPress: (_event: any, href?: string) => {
+                                                    if (href) {
+                                                        openExternalLink(href);
+                                                    }
+                                                },
+                                            },
+                                        }}
                                         customHTMLElementModels={customHtmlElementModels}
                                         baseStyle={{
                                             color: colors.textPrimary,
@@ -992,34 +1298,37 @@ export default function ReminderDetailScreen() {
                                             <TouchableOpacity
                                                 key={idx}
                                                 activeOpacity={0.85}
-                                                onPress={() => {
-                                                    setGalleryImages(imageAttachments.map(i => ({ uri: i.uri })));
-                                                    setGalleryIndex(idx);
-                                                    setGalleryVisible(true);
-                                                }}
-                                                style={[styles.imageWrapper, { borderColor: colors.borderSubtle }]}
+                                                onPress={() => openImageGallery(idx)}
+                                                style={[styles.imageWrapper, { borderColor: colors.borderSubtle, backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(0, 0, 0, 0.03)' }]}
                                             >
-                                                <Image
-                                                    source={{ uri: img.uri }}
+                                                <ResolvedAttachmentImage
+                                                    uri={img.uri}
                                                     style={styles.imageItem}
+                                                    indicatorColor={accent.primary}
                                                 />
                                             </TouchableOpacity>
                                         ))}
                                     </ScrollView>
                                 )}
 
-                                {/* Documents */}
+                                {/* Documents & File/URL Attachments */}
                                 {otherAttachments.length > 0 && (
                                     <View style={styles.docsList}>
                                         {otherAttachments.map((file, idx) => {
-                                            const isExcel = file.name.match(/\.(xls|xlsx|csv)$/i) || file.name.includes('excel') || file.name.includes('sheet');
-                                            const isPdf = file.name.match(/\.pdf$/i) || file.name.includes('pdf');
+                                            const lowerName = file.name.toLowerCase();
+                                            const lowerUri = (file.uri || '').toLowerCase();
+                                            const isLink = HTTP_URL_RE.test(lowerUri) || /^www\./i.test(lowerUri);
+                                            const isExcel = lowerName.match(/\.(xls|xlsx|csv)$/i) || lowerName.includes('excel') || lowerName.includes('sheet');
+                                            const isPdf = lowerName.match(/\.pdf$/i) || lowerName.includes('pdf');
+                                            const itemKey = `att_${idx}_${file.uri}`;
+                                            const isOpening = openingAttachmentKey === itemKey;
 
                                             return (
                                                 <TouchableOpacity
                                                     key={idx}
                                                     activeOpacity={0.7}
-                                                    onPress={() => openAttachment(file.uri)}
+                                                    disabled={isOpening}
+                                                    onPress={() => openAttachment(file.uri, file.name, itemKey)}
                                                     style={[
                                                         styles.docRow,
                                                         {
@@ -1032,16 +1341,18 @@ export default function ReminderDetailScreen() {
                                                         style={[
                                                             styles.docBadge,
                                                             {
-                                                                backgroundColor: isExcel
-                                                                    ? '#107C41'
-                                                                    : isPdf
-                                                                        ? '#DC2626'
-                                                                        : accent.primary,
+                                                                backgroundColor: isLink
+                                                                    ? '#0284C7'
+                                                                    : isExcel
+                                                                        ? '#107C41'
+                                                                        : isPdf
+                                                                            ? '#DC2626'
+                                                                            : accent.primary,
                                                             },
                                                         ]}
                                                     >
                                                         <Text style={styles.docBadgeText}>
-                                                            {isExcel ? 'XLS' : isPdf ? 'PDF' : 'DOC'}
+                                                            {isLink ? 'URL' : isExcel ? 'XLS' : isPdf ? 'PDF' : 'DOC'}
                                                         </Text>
                                                     </View>
 
@@ -1049,17 +1360,68 @@ export default function ReminderDetailScreen() {
                                                         <Text style={[styles.docTitle, { color: colors.textPrimary }]} numberOfLines={1}>
                                                             {file.name}
                                                         </Text>
-                                                        <Text style={[styles.docActionText, { color: colors.textMuted }]}>
-                                                            {language === 'es' ? 'Tocar para abrir' : 'Tap to open'}
+                                                        <Text style={[styles.docActionText, { color: colors.textMuted }]} numberOfLines={1}>
+                                                            {isOpening
+                                                                ? (language === 'es' ? 'Abriendo...' : 'Opening...')
+                                                                : isLink
+                                                                    ? file.uri
+                                                                    : (language === 'es' ? 'Tocar para abrir' : 'Tap to open')}
                                                         </Text>
                                                     </View>
 
-                                                    <ChevronRight size={14} color={colors.textMuted} />
+                                                    {isOpening ? (
+                                                        <ActivityIndicator size="small" color={accent.primary} />
+                                                    ) : isLink ? (
+                                                        <ExternalLink size={14} color={colors.textMuted} />
+                                                    ) : (
+                                                        <ChevronRight size={14} color={colors.textMuted} />
+                                                    )}
                                                 </TouchableOpacity>
                                             );
                                         })}
                                     </View>
                                 )}
+                            </View>
+                        )}
+
+                        {/* ─── ENLACES DE ACCESO (LINKS) ─── */}
+                        {parsedLinks.length > 0 && (
+                            <View style={styles.sectionBlock}>
+                                <Text style={[styles.sectionHeading, { color: colors.textMuted }]}>
+                                    {language === 'es' ? 'Enlaces' : 'Links'} ({parsedLinks.length})
+                                </Text>
+
+                                <View style={styles.docsList}>
+                                    {parsedLinks.map((linkItem) => (
+                                        <TouchableOpacity
+                                            key={linkItem.key}
+                                            activeOpacity={0.7}
+                                            onPress={() => openExternalLink(linkItem.url)}
+                                            style={[
+                                                styles.docRow,
+                                                {
+                                                    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(0, 0, 0, 0.03)',
+                                                    borderColor: colors.borderSubtle,
+                                                },
+                                            ]}
+                                        >
+                                            <View style={[styles.linkIconBox, { backgroundColor: `${accent.primary}1A` }]}>
+                                                <Link2 size={14} color={accent.primary} />
+                                            </View>
+
+                                            <View style={styles.docDetails}>
+                                                <Text style={[styles.docTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+                                                    {linkItem.label || linkItem.url.replace(/^https?:\/\/(www\.)?/i, '')}
+                                                </Text>
+                                                <Text style={[styles.docActionText, { color: colors.textMuted }]} numberOfLines={1}>
+                                                    {linkItem.url}
+                                                </Text>
+                                            </View>
+
+                                            <ExternalLink size={14} color={accent.primary} />
+                                        </TouchableOpacity>
+                                    ))}
+                                </View>
                             </View>
                         )}
                     </Animated.View>
@@ -1655,6 +2017,66 @@ const styles = StyleSheet.create({
         fontSize: 10.5,
         fontWeight: '500',
         marginTop: 1,
+    },
+    linkIconBox: {
+        width: 28,
+        height: 28,
+        borderRadius: 7,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    linkedEventCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        paddingVertical: 10,
+        paddingRight: 12,
+        paddingLeft: 0,
+        borderRadius: 12,
+        borderWidth: 1,
+        overflow: 'hidden',
+    },
+    linkedEventAccentBar: {
+        width: 4,
+        alignSelf: 'stretch',
+    },
+    linkedEventIconWrap: {
+        width: 30,
+        height: 30,
+        borderRadius: 8,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    linkedEventInfo: {
+        flex: 1,
+        gap: 2,
+    },
+    linkedEventTopRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+    },
+    linkedEventKicker: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 0.5,
+    },
+    linkedEventOffsetBadge: {
+        paddingHorizontal: 6,
+        paddingVertical: 1.5,
+        borderRadius: 5,
+    },
+    linkedEventOffsetText: {
+        fontSize: 10,
+        fontWeight: '700',
+    },
+    linkedEventTitle: {
+        fontSize: 14,
+        fontWeight: '700',
+    },
+    linkedEventMeta: {
+        fontSize: 12,
+        fontWeight: '500',
     },
     bottomBar: {
         position: 'absolute',

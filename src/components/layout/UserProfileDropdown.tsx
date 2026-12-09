@@ -15,7 +15,6 @@ import { useRouter, usePathname } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import {
     Settings,
-    BarChart3,
     LogOut,
     LogIn,
     Crown,
@@ -173,6 +172,8 @@ export function UserProfileDropdown({
         : t('menu.profiles.default', { defaultValue: 'Usuario' });
 
     const avatarUrl = session?.user?.user_metadata?.avatar_url;
+    const userAvatar = useStore(state => state.userAvatar);
+    const avatarEmoji = userAvatar || (session?.user?.user_metadata as any)?.avatar_emoji;
 
     const handleNavigate = (route: string) => {
         onClose();
@@ -200,13 +201,6 @@ export function UserProfileDropdown({
             route: '/join',
             color: '#8B5CF6',
             bg: isDark ? 'rgba(139, 92, 246, 0.16)' : 'rgba(139, 92, 246, 0.12)',
-        },
-        {
-            icon: BarChart3,
-            label: t('menu.stats', { defaultValue: 'Estadísticas' }),
-            route: '/stats',
-            color: '#3B82F6',
-            bg: isDark ? 'rgba(59, 130, 246, 0.16)' : 'rgba(59, 130, 246, 0.12)',
         },
         {
             icon: Settings,
@@ -275,8 +269,10 @@ export function UserProfileDropdown({
                         onPress={() => handleNavigate('/profile')}
                         style={styles.profileHeaderRow}
                     >
-                        <View style={[styles.avatarMini, { backgroundColor: accent.primary }]}>
-                            {avatarUrl ? (
+                        <View style={[styles.avatarMini, { backgroundColor: avatarEmoji ? (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.06)') : accent.primary }]}>
+                            {avatarEmoji ? (
+                                <Text style={{ fontSize: 18 }}>{avatarEmoji}</Text>
+                            ) : avatarUrl ? (
                                 <Image source={{ uri: avatarUrl }} style={styles.avatarImg} />
                             ) : (
                                 <Text style={styles.avatarInitial}>

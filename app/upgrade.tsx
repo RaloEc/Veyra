@@ -16,6 +16,11 @@ import {
     Flame,
     Minus,
     ChevronLeft,
+    Sparkles,
+    Share2,
+    Palette,
+    FileText,
+    HardDrive,
 } from '@tamagui/lucide-icons';
 import { useTranslation } from 'react-i18next';
 
@@ -24,36 +29,55 @@ import { VeyraSurface } from '../src/components/ui/VeyraSurface';
 import { VeyraIconButton } from '../src/components/ui/VeyraIconButton';
 import { VeyraButton } from '../src/components/ui/VeyraButton';
 import { VeyraDivider } from '../src/components/ui/VeyraDivider';
+import { useSubscriptionStore } from '../src/store/useSubscriptionStore';
+import { ProBadge } from '../src/components/subscription/ProBadge';
 
 export default function UpgradeScreen() {
     const { t } = useTranslation();
     const router = useRouter();
     const { colors, typography, accent, isDark } = useVeyraTheme();
     const insets = useSafeAreaInsets();
+    const isPremium = useSubscriptionStore((s) => s.isPremium);
 
     const features = [
         {
-            icon: Cloud,
-            title: t('upgrade.features.sync.title'),
-            description: t('upgrade.features.sync.desc'),
-            free: t('upgrade.features.sync.free'),
-            pro: t('upgrade.features.sync.pro'),
-            iconColor: '#3B82F6',
-        },
-        {
-            icon: ImageIcon,
-            title: t('upgrade.features.media.title'),
-            description: t('upgrade.features.media.desc'),
-            free: t('upgrade.features.media.free'),
-            pro: t('upgrade.features.media.pro'),
+            icon: Sparkles,
+            title: 'Asistente de IA',
+            description: 'Créditos diarios/mensuales, análisis multimodal y edición completa de notas',
+            free: '30/día · 3 mult.',
+            pro: '400/día · Ilim.',
             iconColor: '#8B5CF6',
         },
         {
-            icon: Zap,
-            title: t('upgrade.features.levels.title'),
-            description: t('upgrade.features.levels.desc'),
-            free: t('upgrade.features.levels.free'),
-            pro: t('upgrade.features.levels.pro'),
+            icon: Cloud,
+            title: 'Almacenamiento en la nube',
+            description: 'Imágenes y adjuntos propios sincronizados en Kuraly Cloud',
+            free: '50 MiB',
+            pro: '300 MiB',
+            iconColor: '#3B82F6',
+        },
+        {
+            icon: HardDrive,
+            title: 'Google Drive',
+            description: 'Adjuntos por referencia vinculados desde tu Drive',
+            free: 'Hasta 10',
+            pro: 'Ilimitado',
+            iconColor: '#10B981',
+        },
+        {
+            icon: Share2,
+            title: 'Colaboración en vivo',
+            description: 'Recursos compartidos activos y límite de colaboradores por elemento',
+            free: '5 rec. · 5/10',
+            pro: 'Ilim. · 30/50',
+            iconColor: '#0EA5E9',
+        },
+        {
+            icon: Palette,
+            title: 'Colores, PDF limpio y Sync',
+            description: '7 colores de acento, exportación PDF sin marca y Pomodoro Sync',
+            free: 'Teal + marca',
+            pro: 'Completo',
             iconColor: '#F59E0B',
         },
     ];
@@ -109,7 +133,10 @@ export default function UpgradeScreen() {
                 <View style={styles.heroSection}>
                     <View style={[styles.proBadgePill, { backgroundColor: 'rgba(245, 158, 11, 0.15)' }]}>
                         <Crown size={15} color="#F59E0B" />
-                        <Text style={styles.proBadgeText}>Kuraly Pro</Text>
+                        <Text style={styles.proBadgeText}>
+                            {isPremium ? 'Veyra Pro Activo' : 'Veyra Pro'}
+                        </Text>
+                        {isPremium && <ProBadge />}
                     </View>
 
                     <Text style={[styles.heroHeading, { color: colors.textPrimary, fontSize: typography.h1.fontSize }]}>

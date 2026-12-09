@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NotificationService } from '../services/notificationService';
 import { RealtimeService } from '../services/realtimeService';
+import { useSubscriptionStore } from './useSubscriptionStore';
 
 export type PomodoroMode = 'work' | 'shortBreak' | 'longBreak';
 
@@ -232,6 +233,7 @@ export const usePomodoroStore = create<PomodoroStoreState>((set, get) => ({
     },
 
     applyRemoteState: async (payload: Partial<PomodoroSyncPayload>) => {
+        if (!useSubscriptionStore.getState().limits.pomodoro_sync_enabled) return;
         const state = get();
         if (!payload || payload.senderId === state.clientId) return;
         const remoteUpdatedAt = typeof payload.updatedAt === 'number' ? payload.updatedAt : Date.now();

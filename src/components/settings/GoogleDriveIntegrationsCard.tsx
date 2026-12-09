@@ -12,12 +12,16 @@ import { useRouter } from 'expo-router';
 import {
   AlertTriangle,
   CheckCircle2,
+  Cloud,
+  Crown,
   HardDrive,
   RefreshCw,
   ShieldCheck,
   Unlink,
 } from '@tamagui/lucide-icons';
 import { useStore } from '../../store/useStore';
+import { formatBytesMiB, useSubscriptionStore } from '../../store/useSubscriptionStore';
+import { ProBadge } from '../subscription/ProBadge';
 import { useVeyraTheme } from '../../theme/useVeyraTheme';
 import { VeyraButton } from '../ui/VeyraButton';
 import { GoogleBrandIcon } from '../ui/GoogleBrandIcon';
@@ -33,6 +37,9 @@ export const GoogleDriveIntegrationsCard: React.FC = () => {
   const router = useRouter();
   const { colors, accent, isDark } = useVeyraTheme();
   const session = useStore((state) => state.session);
+  const isPremium = useSubscriptionStore((s) => s.isPremium);
+  const usage = useSubscriptionStore((s) => s.usage);
+  const openUpgradeModal = useSubscriptionStore((s) => s.openUpgradeModal);
 
   const [integration, setIntegration] = useState<GoogleIntegrationInfo | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
@@ -165,9 +172,87 @@ export const GoogleDriveIntegrationsCard: React.FC = () => {
   const isConnected = integration?.status === 'active';
   const needsReauth =
     integration?.status === 'needs_reauth' || integration?.status === 'revoked';
+  const storageUsed = usage.storage.used_bytes + usage.storage.reserved_bytes;
+  const storagePct = Math.min(100, Math.round((storageUsed / Math.max(1, usage.storage.quota_bytes)) * 100));
+  const drivePct =
+    usage.drive.max_files === null
+      ? 100
+      : Math.min(100, Math.round((usage.drive.attached_files / Math.max(1, usage.drive.max_files)) * 100));
 
   return (
-    <View style={[styles.card, cardStyle]}>
+    <View style={{ gap: 12 }}>
+      {/* Cuotas de Kuraly Cloud y Google Drive */}
+      <View style={[styles.card, cardStyle]}>
+        <View style={styles.quotaHeader}>
+          <View style={styles.titleBadgeRow}>
+            <Cloud size={16} color={accent.primary as any} />
+            <Text style={[styles.quotaTitle, { color: colors.textPrimary }]}>
+              Kuraly Cloud y Google Drive
+            </Text>
+            {isPremium && <ProBadge />}
+          </View>
+          {!isPremium && (
+            <TouchableOpacity
+              onPress={() =>
+                openUpgradeModal({
+                  feature: 'storage_drive',
+                  title: 'Amplía tu almacenamiento y Drive',
+                  description:
+                    'Con Veyra Pro obtienes 300 MiB en la nube y adjuntos ilimitados de Google Drive.',
+                  usageLabel: `${formatBytesMiB(storageUsed)} / ${formatBytesMiB(usage.storage.quota_bytes)} · ${usage.drive.attached_files} / ${usage.drive.max_files ?? 10} en Drive`,
+                })
+              }
+              style={styles.upgradeLink}
+            >
+              <Crown size={12} color={accent.primary as any} />
+              <Text style={[styles.upgradeLinkText, { color: accent.primary }]}>
+                Ampliar
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        <View style={styles.quotaRow}>
+          <View style={styles.quotaLabelRow}>
+            <Text style={[styles.quotaLabel, { color: colors.textMuted }]}>
+              Almacenamiento propio
+            </Text>
+            <Text style={[styles.quotaValue, { color: colors.textPrimary }]}>
+              {formatBytesMiB(storageUsed)} / {formatBytesMiB(usage.storage.quota_bytes)}
+            </Text>
+          </View>
+          <View style={[styles.quotaTrack, { backgroundColor: colors.surfaceElevated }]}>
+            <View
+              style={[
+                styles.quotaFill,
+                { width: `${storagePct}%`, backgroundColor: accent.primary },
+              ]}
+            />
+          </View>
+        </View>
+
+        <View style={styles.quotaRow}>
+          <View style={styles.quotaLabelRow}>
+            <Text style={[styles.quotaLabel, { color: colors.textMuted }]}>
+              Adjuntos de Google Drive
+            </Text>
+            <Text style={[styles.quotaValue, { color: colors.textPrimary }]}>
+              {usage.drive.attached_files} /{' '}
+              {usage.drive.max_files === null ? 'Ilimitado' : usage.drive.max_files}
+            </Text>
+          </View>
+          <View style={[styles.quotaTrack, { backgroundColor: colors.surfaceElevated }]}>
+            <View
+              style={[
+                styles.quotaFill,
+                { width: `${drivePct}%`, backgroundColor: accent.primary },
+              ]}
+            />
+          </View>
+        </View>
+      </View>
+
+      <View style={[styles.card, cardStyle]}>
       <View style={styles.headerRow}>
         <View
           style={[
@@ -315,6 +400,7 @@ export const GoogleDriveIntegrationsCard: React.FC = () => {
         </View>
       )}
     </View>
+    </View>
   );
 };
 
@@ -420,5 +506,48 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+  },
+  quotaHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  quotaTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  upgradeLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  upgradeLinkText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  quotaRow: {
+    gap: 5,
+  },
+  quotaLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  quotaLabel: {
+    fontSize: 12,
+  },
+  quotaValue: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  quotaTrack: {
+    height: 6,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  quotaFill: {
+    height: '100%',
+    borderRadius: 999,
   },
 });

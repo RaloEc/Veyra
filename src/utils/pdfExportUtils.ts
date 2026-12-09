@@ -21,6 +21,7 @@ export interface ExportPdfOptions {
     pageFormat?: 'infinite' | 'a4';
     a4HeaderFooterConfig?: A4HeaderFooterConfig;
     authorName?: string;
+    showVeyraBranding?: boolean;
 }
 
 function escapeHtml(text: string): string {
@@ -122,6 +123,7 @@ export function buildPdfHtml(
         fontFamily,
         a4HeaderFooterConfig,
         authorName = '',
+        showVeyraBranding = false,
     } = options;
 
     const cleanTitle = title?.trim() || 'Documento';
@@ -181,6 +183,10 @@ export function buildPdfHtml(
 
         const pageTitleSection = (idx === 0 && includeHeaderTitle) ? optionalTitleSection : '';
 
+        const brandingHtml = showVeyraBranding
+            ? '<div style="text-align:center;font-size:8pt;color:#94A3B8;margin-top:4px;letter-spacing:0.02em;">Exportado con Veyra</div>'
+            : '';
+
         return `
         <div class="pdf-page-sheet ${isLast ? 'pdf-page-sheet-last' : ''}" data-sheet-num="${pageNum}">
             ${headerHtml ? `<div class="sheet-header-band">${headerHtml}</div>` : ''}
@@ -188,7 +194,7 @@ export function buildPdfHtml(
                 ${pageTitleSection}
                 ${pageContent}
             </div>
-            ${footerHtml ? `<div class="sheet-footer-band">${footerHtml}</div>` : ''}
+            ${footerHtml || brandingHtml ? `<div class="sheet-footer-band">${footerHtml}${brandingHtml}</div>` : ''}
         </div>
         `;
     }).join('\n');
@@ -506,9 +512,17 @@ export async function exportNoteToPdf(
     pages: NotePage[],
     options?: ExportPdfOptions
 ): Promise<string> {
-    const rawHtml = (options && options.customA4Html && options.customA4Html.trim().length > 0)
+    let rawHtml = (options && options.customA4Html && options.customA4Html.trim().length > 0)
         ? options.customA4Html
         : buildPdfHtml(title, pages, options);
+
+    if (options?.showVeyraBranding && options?.customA4Html && options.customA4Html.trim().length > 0) {
+        const brandingFooter =
+            '<div style="position:fixed;bottom:6mm;left:0;right:0;text-align:center;font-size:8pt;color:#94A3B8;letter-spacing:0.02em;pointer-events:none;">Exportado con Veyra</div>';
+        rawHtml = rawHtml.includes('</body>')
+            ? rawHtml.replace('</body>', `${brandingFooter}</body>`)
+            : `${rawHtml}${brandingFooter}`;
+    }
     const html = await resolveAttachmentUrisInHtml(rawHtml).catch(() => rawHtml);
 
     // 1. Generar el PDF mediante expo-print solicitando también el string base64.

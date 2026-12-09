@@ -1,10 +1,10 @@
 {
     "logs": [
         {
-            "outputFile": "com.ralo.veyra.picker.veyra-drive-picker-release-15:/values-watch-v20/values-watch-v20.xml",
+            "outputFile": "com.ralo.veyra.picker.veyra-drive-picker-release-14:/values-watch-v20/values-watch-v20.xml",
             "map": [
                 {
-                    "source": "C:\\Users\\Ralo-pc\\.gradle\\caches\\9.3.1\\transforms\\3d88a3d6fae170af296506e8e1cd143f\\workspace\\transformed\\play-services-auth-22.0.0\\res\\values-watch-v20\\values.xml",
+                    "source": "D:\\.gradle\\caches\\9.4.1\\transforms\\870092e479200bf674a234764ebba456\\transformed\\play-services-auth-22.0.0\\res\\values-watch-v20\\values.xml",
                     "from": {
                         "startLines": "4,5,6,7,8,9,10,11",
                         "startColumns": "0,0,0,0,0,0,0,0",
@@ -23,10 +23,10 @@
             ]
         },
         {
-            "outputFile": "com.ralo.veyra.picker.veyra-drive-picker-mergeReleaseResources-13:/values-watch-v20/values-watch-v20.xml",
+            "outputFile": "com.ralo.veyra.picker.veyra-drive-picker-mergeReleaseResources-12:/values-watch-v20/values-watch-v20.xml",
             "map": [
                 {
-                    "source": "C:\\Users\\Ralo-pc\\.gradle\\caches\\9.3.1\\transforms\\3d88a3d6fae170af296506e8e1cd143f\\workspace\\transformed\\play-services-auth-22.0.0\\res\\values-watch-v20\\values.xml",
+                    "source": "D:\\.gradle\\caches\\9.4.1\\transforms\\870092e479200bf674a234764ebba456\\transformed\\play-services-auth-22.0.0\\res\\values-watch-v20\\values.xml",
                     "from": {
                         "startLines": "4,5,6,7,8,9,10,11",
                         "startColumns": "0,0,0,0,0,0,0,0",

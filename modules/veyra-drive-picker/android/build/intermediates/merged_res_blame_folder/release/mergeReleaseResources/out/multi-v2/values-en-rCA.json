@@ -1,10 +1,10 @@
 {
     "logs": [
         {
-            "outputFile": "com.ralo.veyra.picker.veyra-drive-picker-mergeReleaseResources-13:/values-en-rCA/values-en-rCA.xml",
+            "outputFile": "com.ralo.veyra.picker.veyra-drive-picker-release-14:/values-en-rCA/values-en-rCA.xml",
             "map": [
                 {
-                    "source": "C:\\Users\\Ralo-pc\\.gradle\\caches\\9.3.1\\transforms\\5467cec04edf07681a9e0b1812ea849c\\workspace\\transformed\\core-1.8.0\\res\\values-en-rCA\\values-en-rCA.xml",
+                    "source": "D:\\.gradle\\caches\\9.4.1\\transforms\\565f3d5ce26758eabdedf7313d663111\\transformed\\core-1.8.0\\res\\values-en-rCA\\values-en-rCA.xml",
                     "from": {
                         "startLines": "2",
                         "startColumns": "4",
@@ -16,10 +16,10 @@
             ]
         },
         {
-            "outputFile": "com.ralo.veyra.picker.veyra-drive-picker-release-15:/values-en-rCA/values-en-rCA.xml",
+            "outputFile": "com.ralo.veyra.picker.veyra-drive-picker-mergeReleaseResources-12:/values-en-rCA/values-en-rCA.xml",
             "map": [
                 {
-                    "source": "C:\\Users\\Ralo-pc\\.gradle\\caches\\9.3.1\\transforms\\5467cec04edf07681a9e0b1812ea849c\\workspace\\transformed\\core-1.8.0\\res\\values-en-rCA\\values-en-rCA.xml",
+                    "source": "D:\\.gradle\\caches\\9.4.1\\transforms\\565f3d5ce26758eabdedf7313d663111\\transformed\\core-1.8.0\\res\\values-en-rCA\\values-en-rCA.xml",
                     "from": {
                         "startLines": "2",
                         "startColumns": "4",

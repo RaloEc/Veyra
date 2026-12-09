@@ -1,0 +1,162 @@
+diff --git a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/ExpoNotificationBuilder.kt b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/ExpoNotificationBuilder.kt
+index 769b552..f5303d0 100644
+--- a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/ExpoNotificationBuilder.kt
++++ b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/ExpoNotificationBuilder.kt
+@@ -144,13 +144,43 @@ open class ExpoNotificationBuilder(
+ 
+     val defaultAction =
+       NotificationAction(NotificationResponse.DEFAULT_ACTION_IDENTIFIER, null, true)
+-    builder.setContentIntent(
+-      createNotificationResponseIntent(
++    val contentIntent = createNotificationResponseIntent(
++      context,
++      notification,
++      defaultAction
++    )
++    builder.setContentIntent(contentIntent)
++
++    val isCriticalOrStrict = content.isSticky ||
++      priority >= NotificationCompat.PRIORITY_MAX ||
++      channelId?.contains("critical") == true ||
++      channelId?.contains("strict") == true
++
++    Log.d("Veyra", "FSI check: isSticky=${content.isSticky}, priority=$priority, channelId=$channelId -> shouldAttach=$isCriticalOrStrict")
++
++    if (isCriticalOrStrict) {
++      val reminderId = if (content.body?.has("reminderId") == true) content.body?.optString("reminderId") else null
++      val alarmIntent = android.content.Intent().apply {
++        setClassName(context.packageName, "com.ralo.veyra.CriticalAlarmActivity")
++        flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
++        reminderId?.let { putExtra("reminderId", it) }
++        putExtra("title", content.title)
++        putExtra("controlLevel", if (channelId?.contains("critical") == true || priority >= NotificationCompat.PRIORITY_MAX) "critical" else "strict")
++      }
++
++      val fsiPendingIntent = android.app.PendingIntent.getActivity(
+         context,
+-        notification,
+-        defaultAction
++        reminderId?.hashCode() ?: notification.notificationRequest.identifier.hashCode(),
++        alarmIntent,
++        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+       )
+-    )
++      builder.setFullScreenIntent(fsiPendingIntent, true)
++      builder.setCategory(NotificationCompat.CATEGORY_ALARM)
++      builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
++      Log.d("Veyra", "FSI attached: true for reminderId: $reminderId (notification: ${notification.notificationRequest.identifier})")
++    } else {
++      Log.d("Veyra", "FSI attached: false (condition not met)")
++    }
+ 
+     if (notificationContent.containsImage()) {
+       val bitmap = notificationContent.getImage(context)
+diff --git a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/NotificationsService.kt b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/NotificationsService.kt
+index cdf1e6a..4d78d29 100644
+--- a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/NotificationsService.kt
++++ b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/NotificationsService.kt
+@@ -662,10 +662,25 @@ open class NotificationsService : BroadcastReceiver() {
+    * */
+   override fun onReceive(context: Context, intent: Intent?) {
+     val pendingIntent = goAsync()
++    val powerManager = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
++    val wakeLock = powerManager?.newWakeLock(
++      android.os.PowerManager.PARTIAL_WAKE_LOCK,
++      "veyra:notification_receiver_wakelock"
++    )?.apply {
++      setReferenceCounted(false)
++      try {
++        acquire(15000)
++      } catch (_: Exception) {}
++    }
+     thread {
+       try {
+         intent?.run { handleIntent(context, intent) }
+       } finally {
++        try {
++          if (wakeLock?.isHeld == true) {
++            wakeLock.release()
++          }
++        } catch (_: Exception) {}
+         pendingIntent.finish()
+       }
+     }
+diff --git a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/delegates/ExpoHandlingDelegate.kt b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/delegates/ExpoHandlingDelegate.kt
+index 62bcade..a2dcd36 100644
+--- a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/delegates/ExpoHandlingDelegate.kt
++++ b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/delegates/ExpoHandlingDelegate.kt
+@@ -134,7 +134,7 @@ class ExpoHandlingDelegate(protected val context: Context) : HandlingDelegate {
+       // https://docs.expo.dev/push-notifications/what-you-need-to-know/#headless-background-notifications
+       // this call can not be triggered by expo push service, only when using FCM directly.
+       // We keep this because we used to document this as a valid use case.
+-      NotificationsService.present(context, notification)
++      ExpoPresentationDelegate(context).presentNotification(notification, null)
+     }
+   }
+ 
+diff --git a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/delegates/ExpoPresentationDelegate.kt b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/delegates/ExpoPresentationDelegate.kt
+index e365e8a..0727d3e 100644
+--- a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/delegates/ExpoPresentationDelegate.kt
++++ b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/delegates/ExpoPresentationDelegate.kt
+@@ -116,7 +116,7 @@ open class ExpoPresentationDelegate(
+       }
+       return
+     }
+-    CoroutineScope(Dispatchers.IO).launch {
++    runBlocking(Dispatchers.IO) {
+       presentNotificationInternal(notification, behavior)
+     }
+   }
+diff --git a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/delegates/ExpoSchedulingDelegate.kt b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/delegates/ExpoSchedulingDelegate.kt
+index 439df8a..2f6fb8b 100644
+--- a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/delegates/ExpoSchedulingDelegate.kt
++++ b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/delegates/ExpoSchedulingDelegate.kt
+@@ -77,17 +77,18 @@ class ExpoSchedulingDelegate(protected val context: Context) : SchedulingDelegat
+   override fun triggerNotification(identifier: String) {
+     try {
+       val notificationRequest: NotificationRequest = store.getNotificationRequest(identifier)!!
+-      NotificationsService.receive(context, Notification(notificationRequest))
++      val notification = Notification(notificationRequest)
++      val handlingDelegate = ExpoHandlingDelegate(context)
++
++      if (handlingDelegate.isAppInForeground()) {
++        handlingDelegate.handleNotification(notification)
++      } else {
++        val presentationDelegate = ExpoPresentationDelegate(context)
++        presentationDelegate.presentNotification(notification, null)
++      }
++
+       NotificationsService.schedule(context, notificationRequest)
+-    } catch (e: ClassNotFoundException) {
+-      Log.e("expo-notifications", "An exception occurred while triggering notification " + identifier + ", removing. " + e.message)
+-      e.printStackTrace()
+-      NotificationsService.removeScheduledNotification(context, identifier)
+-    } catch (e: InvalidClassException) {
+-      Log.e("expo-notifications", "An exception occurred while triggering notification " + identifier + ", removing. " + e.message)
+-      e.printStackTrace()
+-      NotificationsService.removeScheduledNotification(context, identifier)
+-    } catch (e: NullPointerException) {
++    } catch (e: Exception) {
+       Log.e("expo-notifications", "An exception occurred while triggering notification " + identifier + ", removing. " + e.message)
+       e.printStackTrace()
+       NotificationsService.removeScheduledNotification(context, identifier)
+diff --git a/node_modules/expo-notifications/build/warnOfExpoGoPushUsage.js b/node_modules/expo-notifications/build/warnOfExpoGoPushUsage.js
+index 85c6a35..a41a083 100644
+--- a/node_modules/expo-notifications/build/warnOfExpoGoPushUsage.js
++++ b/node_modules/expo-notifications/build/warnOfExpoGoPushUsage.js
+@@ -2,13 +2,9 @@ import { isRunningInExpoGo, Platform } from 'expo';
+ let didWarn = false;
+ export const warnOfExpoGoPushUsage = ()=>{
+     if (isRunningInExpoGo() && !didWarn) {
++        didWarn = true;
+         const message = `expo-notifications: Android Push notifications (remote notifications) functionality provided by expo-notifications was removed from Expo Go with the release of SDK 53. Use a development build instead of Expo Go. Learn more at https://docs.expo.dev/develop/development-builds/introduction/.`;
+-        if (Platform.OS === 'android') {
+-            throw new Error(message);
+-        } else if (__DEV__) {
+-            didWarn = true;
+-            console.warn(message);
+-        }
++        console.warn(message);
+     }
+ };
+ 

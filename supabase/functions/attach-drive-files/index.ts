@@ -162,17 +162,26 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Resource not found" }, 404);
     }
 
-    // 4. Comprobar habilitación por plan en storage_plans
-    const { data: profileRow } = await adminClient
-      .from("profiles")
-      .select("is_premium")
-      .eq("id", userId)
-      .maybeSingle();
+    // 4. Comprobar habilitación y límite de archivos por plan en storage_plans
+    let isPro = false;
+    const { data: tierData, error: tierErr } = await adminClient.rpc("get_effective_user_tier", {
+      p_user_id: userId,
+    });
+    if (!tierErr && typeof tierData === "string") {
+      isPro = tierData === "pro";
+    } else {
+      const { data: profileRow } = await adminClient
+        .from("profiles")
+        .select("is_premium")
+        .eq("id", userId)
+        .maybeSingle();
+      isPro = Boolean(profileRow?.is_premium);
+    }
 
-    const planCode = profileRow?.is_premium ? "premium" : "free";
+    const planCode = isPro ? "premium" : "free";
     const { data: planRow } = await adminClient
       .from("storage_plans")
-      .select("drive_attach_enabled")
+      .select("drive_attach_enabled, drive_max_files")
       .eq("plan_code", planCode)
       .maybeSingle();
 
@@ -227,6 +236,60 @@ Deno.serve(async (req: Request) => {
         },
         424,
       );
+    }
+
+    // 5b. Validar límite de archivos de Google Drive según el plan (Free: 10, Pro: ilimitado)
+    const driveMaxFiles =
+      planRow && planRow.drive_max_files !== undefined
+        ? planRow.drive_max_files
+        : isPro
+          ? null
+          : 10;
+
+    if (driveMaxFiles !== null) {
+      const [{ count: currentDriveCount, error: countErr }, { data: existingOnTarget }] =
+        await Promise.all([
+          adminClient
+            .from("attachments")
+            .select("id", { count: "exact", head: true })
+            .eq("storage_owner_id", userId)
+            .eq("provider", "google_drive")
+            .is("deleted_at", null),
+          adminClient
+            .from("attachments")
+            .select("drive_file_id")
+            .eq("target_type", target.targetType)
+            .eq("target_id", target.targetId)
+            .eq("integration_id", integration.id)
+            .is("deleted_at", null)
+            .in("drive_file_id", uniqueFileIds),
+        ]);
+
+      if (countErr) {
+        console.error("[attach-drive-files] drive count error:", countErr.message);
+        return jsonResponse({ error: "Failed to verify Google Drive plan quota" }, 500);
+      }
+
+      const existingSet = new Set(
+        (existingOnTarget ?? [])
+          .map((row) => row.drive_file_id)
+          .filter((id): id is string => typeof id === "string"),
+      );
+      const netNewFiles = uniqueFileIds.filter((id) => !existingSet.has(id)).length;
+      const usedFiles = currentDriveCount ?? 0;
+
+      if (usedFiles + netNewFiles > driveMaxFiles) {
+        return jsonResponse(
+          {
+            error: `Has alcanzado el límite de ${driveMaxFiles} archivos de Google Drive en tu plan.`,
+            code: "DRIVE_LIMIT_EXCEEDED",
+            current: usedFiles,
+            limit: driveMaxFiles,
+            requested_new: netNewFiles,
+          },
+          403,
+        );
+      }
     }
 
     // 6. Obtener access_token efímero en memoria vía Vault

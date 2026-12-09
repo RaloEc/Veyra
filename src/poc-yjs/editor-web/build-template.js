@@ -165,6 +165,9 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
             transition: padding 0.38s cubic-bezier(0.2, 0.8, 0.2, 1);
         }
         .ProseMirror {
+            position: relative;
+            isolation: isolate;
+            display: flow-root;
             outline: none;
             width: 100%;
             max-width: 100%;
@@ -1898,27 +1901,74 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
 
         /* ─── Inline Image Node Canonical Classes (Web & Mobile Shared Specification) ─── */
         .veyra-image-node {
-            display: block !important;
-            width: 100% !important;
+            display: block;
+            width: 100%;
             margin: 12px 0;
             position: relative;
             clear: both;
             box-sizing: border-box;
         }
+        .veyra-image-node[data-wrap="square"],
+        .veyra-image-node[data-wrap="tight"],
+        .veyra-image-node[data-wrap="through"] {
+            margin: 0;
+            clear: none;
+        }
+        .veyra-image-node[data-wrap="behind"],
+        .veyra-image-node[data-wrap="front"] {
+            margin: 0;
+            height: 0;
+            clear: none;
+            position: static;
+        }
+        .veyra-image-node[data-wrap="behind"][data-pos-mode="paragraph"],
+        .veyra-image-node[data-wrap="front"][data-pos-mode="paragraph"] {
+            position: relative;
+        }
+        .veyra-image-node[data-wrap="behind"] img {
+            opacity: 0.9;
+        }
+        @media (max-width: 520px) {
+            .veyra-image-node[data-wrap="square"],
+            .veyra-image-node[data-wrap="tight"],
+            .veyra-image-node[data-wrap="through"] {
+                float: none !important;
+                width: 100% !important;
+                margin: 12px 0 !important;
+            }
+        }
 
-        .veyra-image-wrapper {
+        .veyra-image-box {
             position: relative;
             max-width: 100%;
             min-width: 0;
             display: block;
             box-sizing: border-box;
-            border-radius: 8px;
             margin-right: auto;
+        }
+        .veyra-image-node.is-moving .veyra-image-box {
+            opacity: 0.72;
+        }
+        body.veyra-image-dragging-active {
+            cursor: grabbing !important;
+            user-select: none !important;
+            -webkit-user-select: none !important;
+        }
+
+        .veyra-image-wrapper {
+            position: relative;
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            display: block;
+            box-sizing: border-box;
+            border-radius: 8px;
         }
         .veyra-figcaption-container {
             position: relative;
             display: block;
             box-sizing: border-box;
+            width: 100%;
             max-width: 100%;
             margin-right: auto;
         }
@@ -1945,8 +1995,9 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
         }
 
         /* Transición suave y limpia al cambiar presets de tamaño y alinear (Modo NO arrastrando) */
-        .veyra-image-node:not(.is-resizing) .veyra-image-wrapper,
-        .veyra-image-node:not(.is-resizing) .veyra-figcaption-container {
+        .veyra-image-node:not(.is-resizing):not(.is-moving) .veyra-image-box,
+        .veyra-image-node:not(.is-resizing):not(.is-moving) .veyra-image-wrapper,
+        .veyra-image-node:not(.is-resizing):not(.is-moving) .veyra-figcaption-container {
             transition: width 220ms cubic-bezier(0.16, 1, 0.3, 1),
                         margin-left 220ms cubic-bezier(0.16, 1, 0.3, 1) !important;
             will-change: width, margin-left;
@@ -1955,8 +2006,12 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
         /* En arrastre en vivo: cero transición para 60fps instantáneos */
         .veyra-image-node.is-resizing,
         .veyra-image-node.is-resizing *,
+        .veyra-image-node.is-resizing .veyra-image-box,
         .veyra-image-node.is-resizing .veyra-image-wrapper,
-        .veyra-image-node.is-resizing img {
+        .veyra-image-node.is-resizing img,
+        .veyra-image-node.is-moving,
+        .veyra-image-node.is-moving *,
+        .veyra-image-node.is-moving .veyra-image-box {
             transition: none !important;
             touch-action: none !important;
             user-select: none;
@@ -1964,11 +2019,127 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
         .veyra-image-node.is-resizing .veyra-figcaption-container {
             display: none !important;
         }
-        .veyra-image-node.is-selected .veyra-image-wrapper,
-        .veyra-image-node[data-selected="true"] .veyra-image-wrapper {
+        .veyra-image-node:not([data-wrap="behind"]).is-selected .veyra-image-wrapper,
+        .veyra-image-node:not([data-wrap="behind"])[data-selected="true"] .veyra-image-wrapper {
             outline: 1px solid var(--accent-primary, #8B5CF6);
             outline-offset: 1px;
             border-radius: 8px;
+        }
+        .veyra-image-behind-overlay {
+            display: none;
+            box-sizing: border-box;
+            outline: 1.5px solid var(--accent-primary, #8B5CF6);
+            outline-offset: 2px;
+            border-radius: 8px;
+            pointer-events: none;
+        }
+        .veyra-image-behind-select-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 8px;
+            border-radius: 9999px;
+            font-size: 11px;
+            font-weight: 600;
+            border: 1px solid rgba(56, 189, 248, 0.45);
+            background: rgba(24, 24, 27, 0.82);
+            color: #e0f2fe;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+            cursor: pointer;
+            opacity: 0.86;
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-user-select: none;
+            pointer-events: auto;
+        }
+        html.light .veyra-image-behind-select-btn,
+        html.sheet-light-mode .veyra-image-behind-select-btn {
+            background: rgba(255, 255, 255, 0.94);
+            color: #0369a1;
+            border-color: rgba(2, 132, 199, 0.45);
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+        }
+        .veyra-image-anchor-badge {
+            position: absolute;
+            left: 0;
+            top: -20px;
+            z-index: 28;
+            width: 18px;
+            height: 18px;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            border-radius: 5px;
+            border: 1px solid rgba(56, 189, 248, 0.4);
+            background: rgba(24, 24, 27, 0.86);
+            color: #38bdf8;
+            font-size: 10px;
+            pointer-events: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        html.light .veyra-image-anchor-badge,
+        html.sheet-light-mode .veyra-image-anchor-badge {
+            background: rgba(255, 255, 255, 0.94);
+            color: #0284c7;
+        }
+        .veyra-image-move-handle {
+            display: none;
+            position: absolute;
+            top: 8px;
+            left: 8px;
+            z-index: 32;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 9px;
+            border-radius: 9999px;
+            font-size: 11px;
+            font-weight: 600;
+            color: #ffffff;
+            background: rgba(24, 24, 27, 0.86);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+            cursor: grab;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            pointer-events: auto;
+        }
+        .veyra-image-node.is-selected .veyra-image-move-handle,
+        .veyra-image-node[data-selected="true"] .veyra-image-move-handle {
+            display: inline-flex;
+        }
+        .veyra-image-node.is-resizing .veyra-image-move-handle {
+            display: none !important;
+        }
+        .veyra-image-drag-ghost {
+            border-radius: 8px;
+            padding: 3px;
+            background: rgba(24, 24, 27, 0.85);
+            border: 1.5px solid #38bdf8;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+            opacity: 0.92;
+        }
+        .veyra-image-drop-line {
+            position: fixed;
+            height: 3px;
+            border-radius: 2px;
+            background-color: #38bdf8;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.75);
+            pointer-events: none;
+            z-index: 9998;
+        }
+        .veyra-image-drop-badge {
+            position: fixed;
+            padding: 2px 8px;
+            border-radius: 9999px;
+            background: #0284c7;
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 600;
+            pointer-events: none;
+            z-index: 9998;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
         }
         .resize-handle {
             display: none;
@@ -2017,12 +2188,24 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
         .veyra-image-node.is-selected .resize-handle {
             display: block;
         }
-        /* Ocultar handles de redimensión, píldora y contornos en modo lectura */
+        /* Ocultar handles de redimensión, mover, píldora y contornos en modo lectura */
         .is-readonly .resize-handle,
         .ProseMirror[contenteditable="false"] .resize-handle,
         #editor[contenteditable="false"] .resize-handle,
         .veyra-image-node.is-readonly .resize-handle,
-        .veyra-image-node[data-editable="false"] .resize-handle {
+        .veyra-image-node[data-editable="false"] .resize-handle,
+        .is-readonly .veyra-image-move-handle,
+        .ProseMirror[contenteditable="false"] .veyra-image-move-handle,
+        .veyra-image-node.is-readonly .veyra-image-move-handle,
+        .veyra-image-node[data-editable="false"] .veyra-image-move-handle,
+        .is-readonly .veyra-image-behind-overlay,
+        .ProseMirror[contenteditable="false"] .veyra-image-behind-overlay,
+        .veyra-image-node.is-readonly .veyra-image-behind-overlay,
+        .veyra-image-node[data-editable="false"] .veyra-image-behind-overlay,
+        .is-readonly .veyra-image-anchor-badge,
+        .ProseMirror[contenteditable="false"] .veyra-image-anchor-badge,
+        .veyra-image-node.is-readonly .veyra-image-anchor-badge,
+        .veyra-image-node[data-editable="false"] .veyra-image-anchor-badge {
             display: none !important;
         }
         .is-readonly .veyra-resize-pill,

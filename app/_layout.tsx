@@ -6,7 +6,8 @@ import tamaguiConfig from '../tamagui.config';
 import { useFonts } from 'expo-font';
 import { Stack, useRouter, useSegments, usePathname } from 'expo-router';
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { initDatabase } from '../src/db';
+import { initDatabase, getDB } from '../src/db';
+import { SyncService } from '../src/services/syncService';
 import { runBirthdayMigrationIfNeeded } from '../src/migrations/birthdayMigration';
 import { StatusBar } from 'expo-status-bar';
 import * as NavigationBar from 'expo-navigation-bar';
@@ -39,11 +40,131 @@ import { APP_NOTE_FONTS_MAP } from '../src/constants/noteFonts';
 import { KuralyLogo } from '../src/components/ui/KuralyLogo';
 import { CelebrationOverlay } from '../src/components/ui/CelebrationOverlay';
 import { VeyraToaster } from '../src/components/ui/VeyraToaster';
+import { UpgradePromptModal } from '../src/components/subscription/UpgradePromptModal';
+import { useSubscriptionStore } from '../src/store/useSubscriptionStore';
+import { loadEscalationDelayMinutes } from '../src/utils/reminderEscalation';
 
 const BACKGROUND_FETCH_TASK = 'background-reminder-check';
 const BACKGROUND_NOTIFICATION_TASK = 'background-notification-handler';
 
-// Tarea para procesar notificaciones silenciosas en segundo plano (ej. descartar avisos cuando se completan en la web)
+// Helper compartido para sincronizar un recordatorio o evento desde Supabase en primer o segundo plano
+async function handleSilentSyncNotification(notifData: any) {
+    if (!notifData?.type) return;
+
+    if (notifData.type === 'dismiss' && notifData.reminderId) {
+        console.log('[SyncPush] 🛑 Descartando notificación para:', notifData.reminderId);
+        await NotificationService.cancelNotificationsForReminder(notifData.reminderId);
+        try {
+            await initDatabase();
+            const db = await getDB();
+            const { data: sessionData } = await supabase.auth.getSession();
+            const uid = sessionData?.session?.user?.id;
+            if (uid) {
+                const { data: remote } = await supabase
+                    .from('reminders')
+                    .select('*')
+                    .eq('id', notifData.reminderId)
+                    .maybeSingle();
+                if (remote) {
+                    await SyncService.upsertLocalReminder(db, remote, uid);
+                }
+            }
+            await useStore.getState().loadReminders().catch(() => { });
+            await updateTodayWidget().catch(() => { });
+        } catch { }
+    } else if (notifData.type === 'sync_reminder' && notifData.reminderId) {
+        console.log('[SyncPush] 🔄 Sincronizando recordatorio en segundo plano:', notifData.reminderId);
+        await initDatabase();
+        const db = await getDB();
+        const { data: sessionData } = await supabase.auth.getSession();
+        const uid = sessionData?.session?.user?.id;
+        if (!uid) return;
+
+        const { data: remote } = await supabase
+            .from('reminders')
+            .select('*')
+            .eq('id', notifData.reminderId)
+            .maybeSingle();
+
+        if (remote) {
+            const prevLocal = await db.getFirstAsync<any>(
+                'SELECT notification_ids FROM reminders WHERE id = ?',
+                [remote.id]
+            );
+            await SyncService.upsertLocalReminder(db, remote, uid);
+
+            let oldIds: string[] | undefined;
+            try {
+                oldIds = prevLocal?.notification_ids ? JSON.parse(prevLocal.notification_ids) : undefined;
+            } catch { }
+            await NotificationService.cancelNotificationsForReminder(remote.id, oldIds).catch(() => { });
+
+            if (remote.status === 'pending' && remote.deleted !== 1 && Number(remote.due_date_ms) > Date.now()) {
+                const localItem = await db.getFirstAsync<any>('SELECT * FROM reminders WHERE id = ?', [remote.id]);
+                if (localItem) {
+                    const soundSettings = useStore.getState().soundSettings;
+                    const newNotifIds = await NotificationService.scheduleReminderNotification(localItem, soundSettings);
+                    if (newNotifIds.length > 0) {
+                        await db.runAsync(
+                            'UPDATE reminders SET notification_ids = ? WHERE id = ?',
+                            [JSON.stringify(newNotifIds), remote.id]
+                        );
+                    }
+                }
+            }
+
+            await useStore.getState().loadReminders().catch(() => { });
+            await updateTodayWidget().catch(() => { });
+        }
+    } else if (notifData.type === 'sync_event' && notifData.eventId) {
+        console.log('[SyncPush] 🔄 Sincronizando evento en segundo plano:', notifData.eventId);
+        await initDatabase();
+        const db = await getDB();
+        const { data: sessionData } = await supabase.auth.getSession();
+        const uid = sessionData?.session?.user?.id;
+        if (!uid) return;
+
+        const { data: remote } = await supabase
+            .from('events')
+            .select('*')
+            .eq('id', notifData.eventId)
+            .maybeSingle();
+
+        if (remote) {
+            const prevLocal = await db.getFirstAsync<any>(
+                'SELECT notification_ids FROM events WHERE id = ?',
+                [remote.id]
+            );
+            await SyncService.upsertLocalEvent(db, remote, uid);
+
+            let oldIds: string[] | undefined;
+            try {
+                oldIds = prevLocal?.notification_ids ? JSON.parse(prevLocal.notification_ids) : undefined;
+            } catch { }
+            await NotificationService.cancelNotificationsForEvent(remote.id, oldIds).catch(() => { });
+
+            if (remote.deleted !== 1 && Number(remote.start_time_ms) > Date.now()) {
+                const localEvent = await db.getFirstAsync<any>('SELECT * FROM events WHERE id = ?', [remote.id]);
+                if (localEvent) {
+                    const newNotifIds = await NotificationService.scheduleEventNotification(localEvent);
+                    if (newNotifIds.length > 0) {
+                        await db.runAsync(
+                            'UPDATE events SET notification_ids = ? WHERE id = ?',
+                            [JSON.stringify(newNotifIds), remote.id]
+                        );
+                    }
+                }
+            }
+
+            await useEventsStore.getState().loadAllEvents().catch(() => { });
+            await updateTodayWidget().catch(() => { });
+        }
+    } else if (notifData.type === 'pomodoro_sync' && notifData.pomodoro) {
+        await usePomodoroStore.getState().applyRemoteState(notifData.pomodoro);
+    }
+}
+
+// Tarea para procesar notificaciones silenciosas en segundo plano (ej. sincronizar recordatorios/eventos, descartar avisos cuando se completan en la web)
 TaskManager.defineTask(BACKGROUND_NOTIFICATION_TASK, async ({ data, error }: any) => {
     if (error) {
         console.warn('[BackgroundTask] Error en notificación de fondo:', error);
@@ -51,12 +172,7 @@ TaskManager.defineTask(BACKGROUND_NOTIFICATION_TASK, async ({ data, error }: any
     }
     try {
         const notifData = data?.notification?.data || data?.data;
-        if (notifData?.type === 'dismiss' && notifData?.reminderId) {
-            console.log('[BackgroundTask] 🛑 Descartando notificación de fondo para:', notifData.reminderId);
-            await NotificationService.cancelNotificationsForReminder(notifData.reminderId);
-        } else if (notifData?.type === 'pomodoro_sync' && notifData?.pomodoro) {
-            await usePomodoroStore.getState().applyRemoteState(notifData.pomodoro);
-        }
+        await handleSilentSyncNotification(notifData);
     } catch (e) {
         console.warn('[BackgroundTask] Excepción en background notification task:', e);
     }
@@ -158,6 +274,7 @@ function AppShell({ theme, isAmoled }: { theme: 'dark' | 'light'; isAmoled: bool
             </Stack>
             <CelebrationOverlay />
             <VeyraToaster position="top" />
+            <UpgradePromptModal />
             <StatusBar style={theme === 'dark' || isAmoled ? 'light' : 'dark'} />
         </View>
     );
@@ -270,15 +387,21 @@ export default function RootLayout() {
         };
     }, [session?.user?.id, cloudSyncEnabled, isHydrated, dbReady]);
 
-    // Escucha en vivo de cambios colaborativos (Realtime WebSockets)
+    // Escucha en vivo de cambios colaborativos (Realtime WebSockets) y suscripción
     useEffect(() => {
+        void loadEscalationDelayMinutes();
         if (session?.user?.id && dbReady) {
             RealtimeService.startListening(session.user.id);
+            void useSubscriptionStore.getState().refresh();
+            useSubscriptionStore.getState().startRealtimeSync(session.user.id);
         } else {
             RealtimeService.stopListening();
+            useSubscriptionStore.getState().stopRealtimeSync();
+            void useSubscriptionStore.getState().refresh();
         }
         return () => {
             RealtimeService.stopListening();
+            useSubscriptionStore.getState().stopRealtimeSync();
         };
     }, [session?.user?.id, dbReady]);
 
@@ -322,10 +445,28 @@ export default function RootLayout() {
     // En arquitectura Offline-First, si el usuario ya completó el onboarding, montamos la UI inmediatamente
     // sin bloquear la pantalla con un spinner por esperas de red en Supabase Auth.
     const isAppReady = loaded && dbReady && isHydrated && (onboardingCompleted ? true : !isAuthChecking);
+    const isAppReadyRef = useRef(isAppReady);
+    isAppReadyRef.current = isAppReady;
     const pendingConfirmIdRef = useRef<string | null>(null);
+    const pendingRouteRef = useRef<string | null>(null);
     const pendingDeepLinkUrlRef = useRef<string | null>(null);
+    const handleIncomingUrlRef = useRef<((url: string) => void) | null>(null);
     const lastNavigatedRef = useRef<{ id: string; time: number }>({ id: '', time: 0 });
     const lastHandledUrlRef = useRef<{ url: string; time: number }>({ url: '', time: 0 });
+
+    const navigateToRoute = useCallback((routePath: string) => {
+        if (!routePath) return;
+        if (!isAppReadyRef.current) {
+            console.log(`[Navigation] App inicializándose, encolando ruta: ${routePath}`);
+            pendingRouteRef.current = routePath;
+            return;
+        }
+        try {
+            router.push(routePath as any);
+        } catch (err) {
+            console.warn(`[Navigation] Error navegando a ${routePath}:`, err);
+        }
+    }, [router]);
 
     const navigateToConfirm = useCallback((reminderId: string) => {
         if (!reminderId) return;
@@ -339,7 +480,7 @@ export default function RootLayout() {
             return;
         }
 
-        if (!isAppReady) {
+        if (!isAppReadyRef.current) {
             console.log(`[Navigation] App inicializándose, encolando navegación a confirm/${cleanId}`);
             pendingConfirmIdRef.current = cleanId;
             return;
@@ -359,7 +500,7 @@ export default function RootLayout() {
                 console.error('[Navigation] Error fatal navegando a confirm:', pushErr);
             }
         }
-    }, [isAppReady, router]);
+    }, [router]);
 
     // Cuando la app termine de cargar (BD, fuentes, auth, store), si había un destino pendiente de la notificación o enlace profundo, procesar
     useEffect(() => {
@@ -372,21 +513,24 @@ export default function RootLayout() {
                 }, 60);
                 return () => clearTimeout(timer);
             }
-            if (pendingDeepLinkUrlRef.current) {
+            if (pendingRouteRef.current) {
+                const targetRoute = pendingRouteRef.current;
+                pendingRouteRef.current = null;
+                const timer = setTimeout(() => {
+                    navigateToRoute(targetRoute);
+                }, 60);
+                return () => clearTimeout(timer);
+            }
+            if (pendingDeepLinkUrlRef.current && handleIncomingUrlRef.current) {
                 const queuedUrl = pendingDeepLinkUrlRef.current;
                 pendingDeepLinkUrlRef.current = null;
-                if (queuedUrl.includes('confirm/')) {
-                    const match = queuedUrl.match(/confirm\/([^/?#]+)/);
-                    if (match && match[1]) {
-                        const timer = setTimeout(() => {
-                            navigateToConfirm(match[1]);
-                        }, 60);
-                        return () => clearTimeout(timer);
-                    }
-                }
+                const timer = setTimeout(() => {
+                    handleIncomingUrlRef.current?.(queuedUrl);
+                }, 80);
+                return () => clearTimeout(timer);
             }
         }
-    }, [isAppReady, navigateToConfirm]);
+    }, [isAppReady, navigateToConfirm, navigateToRoute]);
 
     useEffect(() => {
         async function prepare() {
@@ -478,24 +622,23 @@ export default function RootLayout() {
                     useStore.getState().snoozeReminder(reminderId, 10);
                 }
             } else if (eventId && actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) {
-                router.push(`/events/${eventId}` as any);
+                navigateToRoute(`/events/${eventId}`);
             } else if (targetType && targetId && actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) {
                 if (targetType === 'reminder') {
-                    router.push(`/reminder/${targetId}` as any);
+                    navigateToRoute(`/reminder/${targetId}`);
                 } else if (targetType === 'note') {
-                    router.push(`/notes/${targetId}` as any);
+                    navigateToRoute(`/notes/${targetId}`);
                 } else if (targetType === 'folder') {
-                    router.push('/notes' as any);
+                    navigateToRoute('/notes');
                 }
             }
         });
 
-        // Escucha en primer plano: si otro usuario completa un recordatorio compartido o si se descarta en la web
+        // Escucha en primer plano: si otro usuario o la web crea/edita/completa un recordatorio o evento
         const foregroundNotificationSub = Notifications.addNotificationReceivedListener(notification => {
             const data = notification.request.content.data;
-            if (data?.type === 'dismiss' && data?.reminderId) {
-                NotificationService.cancelNotificationsForReminder(data.reminderId as string);
-                useStore.getState().loadReminders();
+            if (data?.type === 'dismiss' || data?.type === 'sync_reminder' || data?.type === 'sync_event') {
+                handleSilentSyncNotification(data).catch(() => { });
             } else if (data?.targetType === 'reminder' && data?.action === 'completed' && data?.targetId) {
                 NotificationService.cancelNotificationsForReminder(data.targetId as string);
                 useStore.getState().loadReminders();
@@ -515,14 +658,14 @@ export default function RootLayout() {
                 if (reminderId && actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) {
                     navigateToConfirm(reminderId);
                 } else if (eventId && actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) {
-                    router.push(`/events/${eventId}` as any);
+                    navigateToRoute(`/events/${eventId}`);
                 } else if (targetType && targetId && actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) {
                     if (targetType === 'reminder') {
-                        router.push(`/reminder/${targetId}` as any);
+                        navigateToRoute(`/reminder/${targetId}`);
                     } else if (targetType === 'note') {
-                        router.push(`/notes/${targetId}` as any);
+                        navigateToRoute(`/notes/${targetId}`);
                     } else if (targetType === 'folder') {
-                        router.push('/notes' as any);
+                        navigateToRoute('/notes');
                     }
                 }
             }
@@ -543,7 +686,7 @@ export default function RootLayout() {
             }
             lastHandledUrlRef.current = { url, time: now };
 
-            if (!isAppReady) {
+            if (!isAppReadyRef.current) {
                 console.log('[RootLayout] App aún no lista, encolando DeepLink:', url);
                 pendingDeepLinkUrlRef.current = url;
                 return;
@@ -627,6 +770,15 @@ export default function RootLayout() {
                 } catch (e) {
                     console.warn('[RootLayout] Error handling events/create deep link:', e);
                 }
+            } else if (url.includes('events/') || url.includes('event/')) {
+                try {
+                    const match = url.match(/events?\/([^/?#]+)/);
+                    if (match && match[1]) {
+                        navigateToRoute(`/events/${match[1]}`);
+                    }
+                } catch (e) {
+                    console.warn('[RootLayout] Error handling event deep link:', e);
+                }
             } else if (url.includes('discipline-mode')) {
                 try {
                     router.push('/discipline-mode' as any);
@@ -647,15 +799,7 @@ export default function RootLayout() {
                 }
             }
         };
-
-        // Procesar deep link encolado si la app apenas terminó de inicializarse
-        if (isAppReady && pendingDeepLinkUrlRef.current) {
-            const queuedUrl = pendingDeepLinkUrlRef.current;
-            pendingDeepLinkUrlRef.current = null;
-            setTimeout(() => {
-                handleIncomingUrl(queuedUrl);
-            }, 100);
-        }
+        handleIncomingUrlRef.current = handleIncomingUrl;
 
         const linkingSubscription = Linking.addEventListener('url', ({ url }) => {
             handleIncomingUrl(url);
@@ -679,6 +823,9 @@ export default function RootLayout() {
                 if (state.session?.user?.id && state.cloudSyncEnabled && !state.isSyncing) {
                     state.triggerSync(false, true).catch(() => { });
                 }
+                if (state.session?.user?.id) {
+                    void useSubscriptionStore.getState().refresh();
+                }
             } else if (nextAppState === 'background' || nextAppState === 'inactive') {
                 // Al minimizar o salir de la app, forzar que el widget refleje inmediatamente los últimos cambios
                 updateTodayWidget().catch(() => { });
@@ -691,7 +838,7 @@ export default function RootLayout() {
             linkingSubscription.remove();
             appStateSubscription.remove();
         };
-    }, [navigateToConfirm, router]);
+    }, [navigateToConfirm, navigateToRoute, router]);
 
     // Sincronizar idioma de i18n con el store
     useEffect(() => {

@@ -34,6 +34,8 @@ serve(async (req: Request) => {
     const body = await req.json();
     const record = body.record;
     const oldRecord = body.old_record;
+    const table = (body.table as string) || 'reminders';
+    const eventType = (body.type as string) || (oldRecord ? 'UPDATE' : 'INSERT');
 
     if (!record) {
       return new Response(JSON.stringify({ error: 'No record provided' }), {
@@ -42,86 +44,138 @@ serve(async (req: Request) => {
       });
     }
 
-    const reminderId = record.id;
-    const userId = record.user_id;
+    const recordId = record.id as string;
+    const userId = record.user_id as string;
+
+    // Incluir al dueño y a todos los colaboradores del ítem
+    const targetType = table === 'events' ? 'event' : 'reminder';
+    const { data: collabs } = await supabase
+      .from('collaborations')
+      .select('member_id')
+      .eq('target_type', targetType)
+      .eq('target_id', recordId);
+
+    const targetUserIds = Array.from(
+      new Set([userId, ...((collabs || []).map((c: { member_id?: string }) => c.member_id).filter(Boolean) as string[])])
+    );
+
+    const { data: pushTokens } = await supabase
+      .from('push_tokens')
+      .select('token')
+      .in('user_id', targetUserIds);
+
+    const validTokens = (pushTokens || []).map((t) => t.token).filter(Boolean);
+
+    // ─── EVENTOS ───────────────────────────────────────────────────────
+    if (table === 'events') {
+      let mobileSynced = 0;
+      if (validTokens.length > 0) {
+        const expoMessages = validTokens.map((token) => ({
+          to: token,
+          priority: 'high',
+          _contentAvailable: true,
+          data: {
+            type: 'sync_event',
+            eventId: recordId,
+            eventType,
+          },
+        }));
+
+        try {
+          const expoRes = await fetch('https://exp.host/--/api/v2/push/send', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify(expoMessages),
+          });
+          if (expoRes.ok) {
+            mobileSynced = expoMessages.length;
+          }
+        } catch (expoErr) {
+          console.error('[notify-state-change] Expo event sync error:', expoErr);
+        }
+      }
+
+      return new Response(
+        JSON.stringify({
+          success: true,
+          table: 'events',
+          eventId: recordId,
+          mobileSynced,
+        }),
+        {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        }
+      );
+    }
+
+    // ─── RECORDATORIOS ─────────────────────────────────────────────────
+    const reminderId = recordId;
     const status = record.status;
     const isCompleted = status === 'completed';
     const isDeleted = record.deleted === 1;
 
-    // Solo nos interesa descartar si se completó, pospuso, reprogramó (recurrente) o eliminó
     const isSnoozed = Boolean(
       record.snooze_until_ms && oldRecord && record.snooze_until_ms !== oldRecord.snooze_until_ms
     );
     const isRescheduled = Boolean(
       oldRecord && Number(record.due_date_ms) > Number(oldRecord.due_date_ms)
     );
+    const shouldDismiss = isCompleted || isDeleted || isSnoozed || isRescheduled;
 
-    if (!isCompleted && !isDeleted && !isSnoozed && !isRescheduled) {
-      return new Response(JSON.stringify({ message: 'No dismiss needed' }), {
-        status: 200,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
-
-    // Incluir al dueño y a todos los colaboradores del recordatorio
-    const { data: collabs } = await supabase
-      .from('collaborations')
-      .select('member_id')
-      .eq('target_type', 'reminder')
-      .eq('target_id', reminderId);
-
-    const targetUserIds = Array.from(
-      new Set([userId, ...((collabs || []).map((c: { member_id?: string }) => c.member_id).filter(Boolean) as string[])])
-    );
-
-    // 1. Silent dismiss push a suscripciones Web Push de dueño y colaboradores
-    const { data: webSubs } = await supabase
-      .from('web_push_subscriptions')
-      .select('id, endpoint, p256dh, auth')
-      .in('user_id', targetUserIds);
-
+    // 1. Silent dismiss push a suscripciones Web Push si aplica
     let webDismissed = 0;
-    if (webSubs && webSubs.length > 0) {
-      const dismissPayload = JSON.stringify({
-        type: 'dismiss',
-        reminderId,
-      });
+    if (shouldDismiss) {
+      const { data: webSubs } = await supabase
+        .from('web_push_subscriptions')
+        .select('id, endpoint, p256dh, auth')
+        .in('user_id', targetUserIds);
 
-      for (const sub of webSubs) {
-        try {
-          await webPush.sendNotification(
-            {
-              endpoint: sub.endpoint,
-              keys: { p256dh: sub.p256dh, auth: sub.auth },
-            },
-            dismissPayload
-          );
-          webDismissed++;
-        } catch (err: unknown) {
-          const status = (err as { statusCode?: number })?.statusCode;
-          if (status === 404 || status === 410) {
-            await supabase.from('web_push_subscriptions').delete().eq('id', sub.id);
+      if (webSubs && webSubs.length > 0) {
+        const dismissPayload = JSON.stringify({
+          type: 'dismiss',
+          reminderId,
+        });
+
+        for (const sub of webSubs) {
+          try {
+            await webPush.sendNotification(
+              {
+                endpoint: sub.endpoint,
+                keys: { p256dh: sub.p256dh, auth: sub.auth },
+              },
+              dismissPayload
+            );
+            webDismissed++;
+          } catch (err: unknown) {
+            const status = (err as { statusCode?: number })?.statusCode;
+            if (status === 404 || status === 410) {
+              await supabase.from('web_push_subscriptions').delete().eq('id', sub.id);
+            }
           }
         }
       }
     }
 
-    // 2. Silent push a Expo (móvil) con data payload { type: 'dismiss', reminderId }
-    const { data: pushTokens } = await supabase
-      .from('push_tokens')
-      .select('token')
-      .in('user_id', targetUserIds);
-
+    // 2. Silent push a Expo (móvil):
+    //    - Si debe descartarse: envía { type: 'dismiss', reminderId } (y además sincroniza SQLite/widget en el cliente)
+    //    - Si es creación o edición activa: envía { type: 'sync_reminder', reminderId } con priority: 'high'
     let mobileDismissed = 0;
-    const validTokens = (pushTokens || []).map((t) => t.token).filter(Boolean);
+    let mobileSynced = 0;
 
     if (validTokens.length > 0) {
+      const pushType = shouldDismiss && (isCompleted || isDeleted) ? 'dismiss' : 'sync_reminder';
       const expoMessages = validTokens.map((token) => ({
         to: token,
+        priority: 'high',
         _contentAvailable: true, // Silent background notification on iOS & Android
         data: {
-          type: 'dismiss',
+          type: pushType,
           reminderId,
+          shouldDismiss,
         },
       }));
 
@@ -135,19 +189,25 @@ serve(async (req: Request) => {
           body: JSON.stringify(expoMessages),
         });
         if (expoRes.ok) {
-          mobileDismissed = expoMessages.length;
+          if (pushType === 'dismiss') {
+            mobileDismissed = expoMessages.length;
+          } else {
+            mobileSynced = expoMessages.length;
+          }
         }
       } catch (expoErr) {
-        console.error('[notify-state-change] Expo dismiss error:', expoErr);
+        console.error('[notify-state-change] Expo sync/dismiss error:', expoErr);
       }
     }
 
     return new Response(
       JSON.stringify({
         success: true,
+        table: 'reminders',
         reminderId,
         webDismissed,
         mobileDismissed,
+        mobileSynced,
       }),
       {
         status: 200,

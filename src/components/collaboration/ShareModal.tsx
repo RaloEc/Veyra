@@ -42,7 +42,11 @@ import { es, enUS } from 'date-fns/locale';
 import { useVeyraTheme } from '../../theme/useVeyraTheme';
 import { VeyraSurface } from '../ui/VeyraSurface';
 import { VeyraButton } from '../ui/VeyraButton';
-import { CollaborationService, getCollaboratorLimit } from '../../services/collaborationService';
+import {
+    CollaborationService,
+    CollaborationLimitError,
+    getCollaboratorLimit,
+} from '../../services/collaborationService';
 import {
     CollabTargetType,
     CollabRole,
@@ -51,6 +55,7 @@ import {
     CollaborationActivity,
 } from '../../types/db';
 import { useStore } from '../../store/useStore';
+import { useSubscriptionStore } from '../../store/useSubscriptionStore';
 import { toast } from '../../lib/toast';
 import { supabase } from '../../lib/supabase';
 import { APP_CONFIG } from '../../constants/appConfig';
@@ -95,6 +100,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     const { colors, accent, semantics, isDark } = useVeyraTheme();
     const session = useStore((state) => state.session);
     const language = useStore((state) => state.language);
+    const isSubscriptionPro = useSubscriptionStore((s) => s.isPremium);
+    const subscriptionUsage = useSubscriptionStore((s) => s.usage);
+    const refreshSubscription = useSubscriptionStore((s) => s.refresh);
+    const openUpgradeModal = useSubscriptionStore((s) => s.openUpgradeModal);
     const dateLocale = language === 'es' ? es : enUS;
 
     const [actualIsOwner, setActualIsOwner] = useState(isOwner);
@@ -453,8 +462,26 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                 await loadActivity();
             }
 
+            void refreshSubscription();
             if (onUpdated) onUpdated();
         } catch (error: any) {
+            if (error instanceof CollaborationLimitError) {
+                void refreshSubscription();
+                openUpgradeModal({
+                    feature: 'collaboration',
+                    title:
+                        error.code === 'SHARED_RESOURCES_LIMIT_EXCEEDED'
+                            ? 'Límite de recursos compartidos alcanzado'
+                            : 'Límite de colaboradores alcanzado',
+                    description: error.message,
+                    usageLabel:
+                        error.code === 'SHARED_RESOURCES_LIMIT_EXCEEDED' &&
+                        subscriptionUsage.collaboration.max_shared_resources !== null
+                            ? `${subscriptionUsage.collaboration.active_shared_resources} / ${subscriptionUsage.collaboration.max_shared_resources} recursos compartidos activos`
+                            : `${collaborators.length} / ${maxCollaborators} colaboradores`,
+                });
+                return;
+            }
             toast.error(error?.message || 'No se pudo crear la invitación.');
         } finally {
             setGeneratingLink(false);
@@ -498,6 +525,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                                 setLastInviteUrl(null);
                                 setLastInviteCode(null);
                             }
+                            void refreshSubscription();
                             if (onUpdated) onUpdated();
                         } catch (e: any) {
                             toast.error(e?.message || 'No se pudo revocar el enlace');
@@ -548,6 +576,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                         try {
                             await CollaborationService.revokeAccess(member.collaboration_id);
                             await loadAllData();
+                            void refreshSubscription();
                             if (onUpdated) onUpdated();
                         } catch (e: any) {
                             toast.error(e?.message || 'No se pudo revocar el acceso');
@@ -938,6 +967,50 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                         ) : activeTab === 'enlace' ? (
                             actualIsOwner ? (
                                 <View style={styles.tabContent}>
+                                    {!isSubscriptionPro &&
+                                        subscriptionUsage.collaboration.max_shared_resources !== null && (
+                                            <TouchableOpacity
+                                                activeOpacity={0.75}
+                                                onPress={() =>
+                                                    openUpgradeModal({
+                                                        feature: 'collaboration',
+                                                        title: 'Colaboración ilimitada con Veyra Pro',
+                                                        description:
+                                                            'Comparte todos tus recursos sin tope de 5 activos y amplía el límite de colaboradores por elemento.',
+                                                        usageLabel: `${subscriptionUsage.collaboration.active_shared_resources} / ${subscriptionUsage.collaboration.max_shared_resources} recursos compartidos`,
+                                                    })
+                                                }
+                                                style={{
+                                                    flexDirection: 'row',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'space-between',
+                                                    paddingHorizontal: 10,
+                                                    paddingVertical: 7,
+                                                    borderRadius: 8,
+                                                    backgroundColor: colors.surfaceElevated,
+                                                    marginBottom: 10,
+                                                }}
+                                            >
+                                                <Text style={{ fontSize: 11.5, color: colors.textMuted }}>
+                                                    Recursos compartidos activos
+                                                </Text>
+                                                <Text
+                                                    style={{
+                                                        fontSize: 11.5,
+                                                        fontWeight: '700',
+                                                        color:
+                                                            subscriptionUsage.collaboration.active_shared_resources >=
+                                                            subscriptionUsage.collaboration.max_shared_resources
+                                                                ? '#F59E0B'
+                                                                : colors.textPrimary,
+                                                    }}
+                                                >
+                                                    {subscriptionUsage.collaboration.active_shared_resources} /{' '}
+                                                    {subscriptionUsage.collaboration.max_shared_resources}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
+
                                     {/* Selector de Rol */}
                                     <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
                                         Rol para invitados

@@ -14,11 +14,11 @@ export type SubscriptionTier = 'free' | 'premium';
 
 export const COLLABORATOR_LIMITS: Record<SubscriptionTier, Partial<Record<CollabTargetType, number>>> = {
     free: {
-        reminder: 10,
-        event: 15,
-        note: 20,
-        folder: 20,
-        batch: 10,
+        reminder: 5,
+        event: 10,
+        note: 5,
+        folder: 5,
+        batch: 5,
     },
     premium: {
         reminder: 30,
@@ -28,6 +28,22 @@ export const COLLABORATOR_LIMITS: Record<SubscriptionTier, Partial<Record<Collab
         batch: 30,
     },
 };
+
+export const FREE_MAX_SHARED_RESOURCES = 5;
+
+export type CollaborationLimitCode =
+    | 'COLLABORATOR_LIMIT_EXCEEDED'
+    | 'SHARED_RESOURCES_LIMIT_EXCEEDED';
+
+export class CollaborationLimitError extends Error {
+    readonly code: CollaborationLimitCode;
+
+    constructor(message: string, code: CollaborationLimitCode) {
+        super(message);
+        this.name = 'CollaborationLimitError';
+        this.code = code;
+    }
+}
 
 export function getCollaboratorLimit(
     targetType: CollabTargetType,
@@ -78,21 +94,25 @@ export const CollaborationService = {
         targetName: string,
         role: CollabRole = targetType === 'reminder' ? 'viewer' : 'editor',
         isPublicMembers: boolean = true,
-        options?: { expiresInHours?: number | null; maxUses?: number | null }
+        options?: { expiresInHours?: number | null; maxUses?: number | null; shareMode?: 'collab' | 'copy' }
     ): Promise<{ invitation: ShareInvitation; inviteUrl: string; deepLink: string }> {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) {
             throw new Error('Debes iniciar sesión para compartir recursos');
         }
 
+        const shareMode = options?.shareMode ?? 'collab';
         const [tier, currentCount] = await Promise.all([
             this.resolveUserTier(user.id),
             this.getCollaboratorCount(targetType, targetId),
         ]);
         const limit = getCollaboratorLimit(targetType, tier);
-        if (currentCount >= limit) {
+        if (shareMode === 'collab' && currentCount >= limit) {
             const resourceLabel = targetType === 'reminder' ? 'recordatorio' : 'recurso';
-            throw new Error(`Has alcanzado el límite de ${limit} personas para este ${resourceLabel}.`);
+            throw new CollaborationLimitError(
+                `Has alcanzado el límite de ${limit} personas para este ${resourceLabel}.`,
+                'COLLABORATOR_LIMIT_EXCEEDED'
+            );
         }
 
         const payload: any = {
@@ -103,6 +123,7 @@ export const CollaborationService = {
             role,
             is_public_members: isPublicMembers,
             status: 'pending',
+            share_mode: shareMode,
         };
 
         if (options) {
@@ -124,9 +145,16 @@ export const CollaborationService = {
             .select()
             .single();
 
-        if (error && (error.code === 'PGRST204' || error.message?.includes('is_public_members') || error.message?.includes('max_uses'))) {
+        if (
+            error &&
+            (error.code === 'PGRST204' ||
+                error.message?.includes('is_public_members') ||
+                error.message?.includes('max_uses') ||
+                error.message?.includes('share_mode'))
+        ) {
             delete payload.is_public_members;
             if (error.message?.includes('max_uses')) delete payload.max_uses;
+            if (error.message?.includes('share_mode')) delete payload.share_mode;
             const retry = await supabase
                 .from('share_invitations')
                 .insert(payload)
@@ -137,6 +165,19 @@ export const CollaborationService = {
         }
 
         if (error || !data) {
+            const errMsg = error?.message || '';
+            if (errMsg.includes('SHARED_RESOURCES_LIMIT_EXCEEDED')) {
+                throw new CollaborationLimitError(
+                    `Has alcanzado el límite de ${FREE_MAX_SHARED_RESOURCES} recursos compartidos activos en el plan Free.`,
+                    'SHARED_RESOURCES_LIMIT_EXCEEDED'
+                );
+            }
+            if (errMsg.includes('COLLABORATOR_LIMIT_EXCEEDED')) {
+                throw new CollaborationLimitError(
+                    `Has alcanzado el límite de ${limit} colaboradores para este recurso.`,
+                    'COLLABORATOR_LIMIT_EXCEEDED'
+                );
+            }
             throw new Error(error?.message || 'No se pudo crear la invitación');
         }
 

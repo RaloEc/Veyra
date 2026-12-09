@@ -32,7 +32,7 @@ export async function updateTodayWidget(
             try {
                 const db = await getDB();
                 finalReminders = await db.getAllAsync<Reminder>(
-                    `SELECT id, title, due_date_ms, control_level, status, priority, deleted
+                    `SELECT id, title, due_date_ms, control_level, status, priority, deleted, event_id
                      FROM reminders 
                      WHERE (status = 'pending' OR status = 'snoozed') AND deleted = 0 
                      ORDER BY due_date_ms ASC 

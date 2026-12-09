@@ -1,0 +1,9 @@
+com.ralo.veyra.picker.veyra-drive-picker-pngs-0 D:\Programas\Veyra\modules\veyra-drive-picker\android\build\generated\res\pngs\release
+com.ralo.veyra.picker.veyra-drive-picker-updated_navigation_xml-1 D:\Programas\Veyra\modules\veyra-drive-picker\android\build\generated\updated_navigation_xml\release
+com.ralo.veyra.picker.veyra-drive-picker-mergeReleaseResources-2 D:\Programas\Veyra\modules\veyra-drive-picker\android\build\intermediates\incremental\release\mergeReleaseResources\merged.dir
+com.ralo.veyra.picker.veyra-drive-picker-mergeReleaseResources-3 D:\Programas\Veyra\modules\veyra-drive-picker\android\build\intermediates\incremental\release\mergeReleaseResources\stripped.dir
+com.ralo.veyra.picker.veyra-drive-picker-release-4 D:\Programas\Veyra\modules\veyra-drive-picker\android\build\intermediates\merged_res\release\mergeReleaseResources
+com.ralo.veyra.picker.veyra-drive-picker-release-5 D:\Programas\Veyra\modules\veyra-drive-picker\android\build\intermediates\packaged_res\release\packageReleaseResources
+com.ralo.veyra.picker.veyra-drive-picker-main-6 D:\Programas\Veyra\modules\veyra-drive-picker\android\src\main\res
+com.ralo.veyra.picker.veyra-drive-picker-release-7 D:\Programas\Veyra\modules\veyra-drive-picker\android\src\release\res
+gradleHome-0 D:\.gradle

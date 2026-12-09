@@ -591,33 +591,37 @@ export const SyncService = {
                 }
             });
 
-            // Programar notificaciones y alarmas en el dispositivo para los recordatorios pendientes descargados.
-            // Se difiere brevemente para no competir con las transacciones SQLite de Folders/Notes/Tags.
-            setTimeout(async () => {
-                try {
-                    const soundSettings = syncStoreHandlers.getMainStoreState?.()?.soundSettings;
-                    const now = Date.now();
+            // Programar notificaciones y alarmas en el dispositivo de inmediato para los recordatorios pendientes descargados.
+            try {
+                const soundSettings = syncStoreHandlers.getMainStoreState?.()?.soundSettings;
+                const now = Date.now();
 
-                    for (const remote of toUpsertLocal) {
-                        if (remote.status === 'pending' && remote.due_date_ms > now && !remote.deleted) {
-                            const localItem = await db.getFirstAsync<Reminder>(
-                                `SELECT * FROM reminders WHERE id = ?`, [remote.id]
-                            );
-                            if (localItem) {
-                                const notifIds = await NotificationService.scheduleReminderNotification(localItem, soundSettings);
-                                if (notifIds.length > 0) {
-                                    await db.runAsync(
-                                        `UPDATE reminders SET notification_ids = ? WHERE id = ?`,
-                                        [JSON.stringify(notifIds), remote.id]
-                                    );
-                                }
+                for (const remote of toUpsertLocal) {
+                    if (remote.status === 'pending' && remote.due_date_ms > now && !remote.deleted) {
+                        const localItem = await db.getFirstAsync<Reminder>(
+                            `SELECT * FROM reminders WHERE id = ?`, [remote.id]
+                        );
+                        if (localItem) {
+                            let existingIds: string[] | undefined;
+                            try {
+                                existingIds = localItem.notification_ids ? JSON.parse(localItem.notification_ids) : undefined;
+                            } catch { }
+                            await NotificationService.cancelNotificationsForReminder(remote.id, existingIds).catch(() => { });
+                            const notifIds = await NotificationService.scheduleReminderNotification(localItem, soundSettings);
+                            if (notifIds.length > 0) {
+                                await db.runAsync(
+                                    `UPDATE reminders SET notification_ids = ? WHERE id = ?`,
+                                    [JSON.stringify(notifIds), remote.id]
+                                );
                             }
                         }
+                    } else if (remote.status === 'completed' || remote.deleted === 1) {
+                        await NotificationService.cancelNotificationsForReminder(remote.id).catch(() => { });
                     }
-                } catch (notifErr) {
-                    console.warn('[Sync] Error scheduling notifications for downloaded reminders:', notifErr);
                 }
-            }, 3500);
+            } catch (notifErr) {
+                console.warn('[Sync] Error scheduling notifications for downloaded reminders:', notifErr);
+            }
         }
 
         // 5. Subir cambios locales al servidor
@@ -1037,30 +1041,35 @@ export const SyncService = {
                 }
             });
 
-            // Programar notificaciones de eventos descargados de forma diferida para no competir con el resto del sync
-            setTimeout(async () => {
-                try {
-                    const now = Date.now();
-                    for (const remote of toUpsertLocal) {
-                        if (remote.start_time_ms > now && !remote.deleted) {
-                            const localEvent = await db.getFirstAsync<CalendarEvent>(
-                                `SELECT * FROM events WHERE id = ?`, [remote.id]
-                            );
-                            if (localEvent) {
-                                const notifIds = await NotificationService.scheduleEventNotification(localEvent);
-                                if (notifIds.length > 0) {
-                                    await db.runAsync(
-                                        `UPDATE events SET notification_ids = ? WHERE id = ?`,
-                                        [JSON.stringify(notifIds), remote.id]
-                                    );
-                                }
+            // Programar notificaciones de eventos descargados de inmediato
+            try {
+                const now = Date.now();
+                for (const remote of toUpsertLocal) {
+                    if (remote.start_time_ms > now && !remote.deleted) {
+                        const localEvent = await db.getFirstAsync<CalendarEvent>(
+                            `SELECT * FROM events WHERE id = ?`, [remote.id]
+                        );
+                        if (localEvent) {
+                            let existingIds: string[] | undefined;
+                            try {
+                                existingIds = localEvent.notification_ids ? JSON.parse(localEvent.notification_ids) : undefined;
+                            } catch { }
+                            await NotificationService.cancelNotificationsForEvent(remote.id, existingIds).catch(() => { });
+                            const notifIds = await NotificationService.scheduleEventNotification(localEvent);
+                            if (notifIds.length > 0) {
+                                await db.runAsync(
+                                    `UPDATE events SET notification_ids = ? WHERE id = ?`,
+                                    [JSON.stringify(notifIds), remote.id]
+                                );
                             }
                         }
+                    } else if (remote.deleted === 1) {
+                        await NotificationService.cancelNotificationsForEvent(remote.id).catch(() => { });
                     }
-                } catch (eventNotifErr) {
-                    console.warn('[Sync] Error scheduling event notifications:', eventNotifErr);
                 }
-            }, 4000);
+            } catch (eventNotifErr) {
+                console.warn('[Sync] Error scheduling event notifications:', eventNotifErr);
+            }
         }
 
         // 5a. Propios: batch upsert seguro (el usuario es propietario de user_id)

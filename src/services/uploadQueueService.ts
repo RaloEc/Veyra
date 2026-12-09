@@ -3,6 +3,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { withDB, PendingImageUpload } from '../db';
 import { StorageService } from './storageService';
 import { MobileStorageUploadError } from './storageUploader';
+import { formatBytesMiB, useSubscriptionStore } from '../store/useSubscriptionStore';
 import { useStore } from '../store/useStore';
 
 type ReplaceImageCallback = (oldLocalUri: string, newRemoteUrl: string) => void;
@@ -88,6 +89,7 @@ export async function processPendingUploads(): Promise<void> {
                         { fileName }
                     );
                     attachmentUri = result.attachment_uri; // veyra-attachment://<attachment_id>
+                    void useSubscriptionStore.getState().refresh();
                 } catch (storageErr) {
                     if (
                         storageErr instanceof MobileStorageUploadError &&
@@ -99,6 +101,19 @@ export async function processPendingUploads(): Promise<void> {
                             `[UploadQueue] Error no reintentable (${storageErr.code}) para item ${item.id}:`,
                             storageErr.message
                         );
+                        if (storageErr.code === 'QUOTA_EXCEEDED' || storageErr.code === 'FILE_TOO_LARGE') {
+                            const sub = useSubscriptionStore.getState();
+                            void sub.refresh();
+                            sub.openUpgradeModal({
+                                feature: 'storage',
+                                title:
+                                    storageErr.code === 'FILE_TOO_LARGE'
+                                        ? 'Archivo demasiado grande para el plan Free'
+                                        : 'Límite de almacenamiento alcanzado',
+                                description: storageErr.message,
+                                usageLabel: `${formatBytesMiB(sub.usage.storage.used_bytes + sub.usage.storage.reserved_bytes)} / ${formatBytesMiB(sub.usage.storage.quota_bytes)}`,
+                            });
+                        }
                         continue;
                     }
                     console.warn('[UploadQueue] StorageService.uploadAttachment advertencia:', storageErr);

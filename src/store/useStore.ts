@@ -77,7 +77,7 @@ interface AppState {
     completeOnboarding: () => void;
     setUserName: (name: string) => void;
     setUserEmail: (email: string) => void;
-    setUserAvatar: (avatar: string | null) => void;
+    setUserAvatar: (avatar: string | null, fromRemote?: boolean) => void;
     defaultControlLevel: ControlLevel;
     isHydrated: boolean;
     session: any | null;
@@ -837,7 +837,19 @@ export const useStore = create<AppState>()(
                     isPremium: authenticatedEmail ? get().isPremium : false,
                 });
             },
-            setUserAvatar: (avatar) => set({ userAvatar: avatar }),
+            setUserAvatar: (avatar, fromRemote = false) => {
+                set({ userAvatar: avatar });
+                if (!fromRemote && get().session?.user?.id) {
+                    supabase.auth
+                        .updateUser({ data: { avatar_emoji: avatar } })
+                        .catch((err) => {
+                            console.warn('[useStore] Error syncing avatar_emoji:', err);
+                        });
+                    import('../services/realtimeService').then(({ RealtimeService }) => {
+                        RealtimeService.broadcastAvatar(avatar);
+                    }).catch(() => {});
+                }
+            },
             defaultControlLevel: 'normal',
             setDefaultControlLevel: (level: ControlLevel) => set({ defaultControlLevel: normalizeControlLevel(level) }),
             isHydrated: false,
@@ -851,9 +863,15 @@ export const useStore = create<AppState>()(
                     (prevUserId && prevUserId === newUserId) ||
                     (!prevUserId && prevEmail && email && prevEmail.toLowerCase() === email.toLowerCase())
                 );
+                const remoteAvatar = (session?.user?.user_metadata as any)?.avatar_emoji;
+                const nextAvatar =
+                    remoteAvatar !== undefined && (!sameUser || !get().userAvatar)
+                        ? (remoteAvatar ?? null)
+                        : get().userAvatar;
                 set({
                     session,
                     userEmail: email,
+                    userAvatar: nextAvatar,
                     // En TOKEN_REFRESHED / USER_UPDATED o re-hidratación del mismo usuario no resetear el estado premium
                     isPremium: sameUser ? get().isPremium : false,
                 });
@@ -981,6 +999,7 @@ export const useStore = create<AppState>()(
                     if (result.success) {
                         set({ lastSyncTime: Date.now(), syncError: null });
                     } else {
+                        console.warn('[Sync] Completed with errors:', result.errors);
                         set({ lastSyncTime: Date.now(), syncError: result.errors.join(', ') });
                     }
                 } catch (e: any) {

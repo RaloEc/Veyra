@@ -53,6 +53,36 @@ Deno.serve(async (req: Request) => {
     }
 
     const adminClient = createClient(supabaseUrl, supabaseServiceKey);
+
+    // Verificar entitlement Pro (Pomodoro multi-dispositivo es función Pro)
+    let isPro = false;
+    const { data: tierData, error: tierErr } = await adminClient.rpc('get_effective_user_tier', {
+      p_user_id: user.id,
+    });
+    if (!tierErr && typeof tierData === 'string') {
+      isPro = tierData === 'pro';
+    } else {
+      const { data: profileRow } = await adminClient
+        .from('profiles')
+        .select('is_premium')
+        .eq('id', user.id)
+        .maybeSingle();
+      isPro = Boolean(profileRow?.is_premium);
+    }
+
+    if (!isPro) {
+      return new Response(
+        JSON.stringify({
+          error: 'Pomodoro multi-device sync requires Veyra Pro',
+          code: 'PRO_REQUIRED',
+        }),
+        {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        }
+      );
+    }
+
     const { data: pushTokens, error: tokensError } = await adminClient
       .from('push_tokens')
       .select('token, platform')

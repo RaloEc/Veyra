@@ -1411,39 +1411,38 @@ function initEditor(fragmentName) {
 
             // Interacción con click en imagen: abrir visor / menú tooltip en React Native
             if (target && target.tagName === 'IMG' && target.closest('.veyra-image-node')) {
-                let attrs = {};
-                try {
-                    const pos = editor.view.posAtDOM(target, 0);
-                    lastClickedImagePos = pos;
-                    if (typeof pos === 'number' && pos >= 0 && editor.isEditable) {
-                        editor.chain().setNodeSelection(pos).run();
-                        const node = editor.state.doc.nodeAt(pos);
-                        if (node && node.attrs) {
-                            attrs = {
-                                width: node.attrs.width || null,
-                                caption: node.attrs.caption || null,
-                                textAlign: node.attrs.textAlign || null
-                            };
-                        }
+                const figureEl = target.closest('.veyra-image-node');
+                const wrapMode = figureEl?.getAttribute('data-wrap') || 'inline';
+                if (wrapMode === 'behind') {
+                    // Imagen detrás del texto: no bloquear la edición del texto encima
+                    if (Date.now() >= suppressImageDismissedUntil) {
+                        sendToNative({ type: 'IMAGE_DISMISSED' });
                     }
-                } catch (_) { }
-                let rect = null;
-                try {
-                    const r = target.getBoundingClientRect();
-                    rect = {
-                        x: r.left + (r.width / 2),
-                        y: r.top,
-                        width: r.width,
-                        height: r.height,
-                        top: r.top,
-                        bottom: r.bottom,
-                        left: r.left,
-                        right: r.right,
-                    };
-                } catch (_) { }
-                sendToNative({ type: 'IMAGE_CLICKED', url: target.dataset?.veyraUri || target.src, rect, attrs });
-            } else if (target && target.closest && (target.closest('.veyra-image-wrapper') || target.closest('.veyra-figcaption-container'))) {
-                // Click dentro del wrapper de imagen (handles, píldora) o pie de foto
+                } else {
+                    let pos = lastClickedImagePos;
+                    try {
+                        pos = editor.view.posAtDOM(target, 0);
+                        lastClickedImagePos = pos;
+                        if (typeof pos === 'number' && pos >= 0 && editor.isEditable) {
+                            editor.chain().setNodeSelection(pos).run();
+                        }
+                    } catch (_) { }
+                    if (typeof window.__veyraEmitImageClicked === 'function') {
+                        window.__veyraEmitImageClicked(pos, figureEl);
+                    }
+                }
+            } else if (
+                target &&
+                target.closest &&
+                (target.closest('.veyra-image-wrapper') ||
+                    target.closest('.veyra-figcaption-container') ||
+                    target.closest('.veyra-image-behind-select-btn') ||
+                    target.closest('.veyra-image-move-handle') ||
+                    target.closest('.veyra-image-behind-overlay') ||
+                    target.closest('.veyra-image-anchor-badge') ||
+                    target.closest('.veyra-image-box'))
+            ) {
+                // Click dentro del wrapper de imagen (handles, píldora, mover, detrás) o pie de foto
             } else if (target && target.closest && target.closest('.veyra-youtube-wrapper')) {
                 // Click dentro del wrapper de youtube (video, handles, píldora)
             } else {
@@ -2756,13 +2755,100 @@ window.veyraReplaceImageSrc = function (oldLocalUri, newRemoteUrl) {
     }
 };
 
+function resolveTargetImagePos() {
+    if (!editor) return null;
+    if (editor.isActive('image') && editor.state.selection.from !== undefined) {
+        return editor.state.selection.from;
+    }
+    return lastClickedImagePos;
+}
+
+window.__veyraEmitImageClicked = function (explicitPos, explicitFigure) {
+    if (!editor) return;
+    let targetPos = typeof explicitPos === 'number' ? explicitPos : resolveTargetImagePos();
+    if (typeof targetPos === 'number' && targetPos >= 0) {
+        lastClickedImagePos = targetPos;
+    }
+
+    let figureEl = explicitFigure || null;
+    if (!figureEl) {
+        figureEl = editor.view.dom.querySelector('.veyra-image-node.is-selected, .veyra-image-node[data-selected="true"]');
+    }
+    if (!figureEl && typeof targetPos === 'number') {
+        try {
+            const domAtPos = editor.view.nodeDOM(targetPos);
+            if (domAtPos && domAtPos.classList?.contains('veyra-image-node')) {
+                figureEl = domAtPos;
+            }
+        } catch (_) { }
+    }
+
+    const wrapperEl = figureEl?.querySelector('.veyra-image-wrapper') || figureEl?.querySelector('img');
+    const imgEl = figureEl?.querySelector('img');
+    const captionEl = figureEl?.querySelector('.veyra-figcaption-container');
+    if (!wrapperEl) return;
+
+    const imgRect = wrapperEl.getBoundingClientRect();
+    let top = imgRect.top;
+    let bottom = imgRect.bottom;
+    let left = imgRect.left;
+    let right = imgRect.right;
+
+    if (captionEl && captionEl.offsetHeight > 0) {
+        const capRect = captionEl.getBoundingClientRect();
+        if (capRect.height > 0) {
+            top = Math.min(top, capRect.top);
+            bottom = Math.max(bottom, capRect.bottom);
+            left = Math.min(left, capRect.left);
+            right = Math.max(right, capRect.right);
+        }
+    }
+
+    const width = Math.max(0, right - left);
+    const height = Math.max(0, bottom - top);
+
+    let nodeAttrs = editor.getAttributes('image') || {};
+    if (typeof targetPos === 'number') {
+        try {
+            const node = editor.state.doc.nodeAt(targetPos);
+            if (node && node.type.name === 'image') {
+                nodeAttrs = node.attrs || nodeAttrs;
+            }
+        } catch (_) { }
+    }
+
+    sendToNative({
+        type: 'IMAGE_CLICKED',
+        url: imgEl?.dataset?.veyraUri || imgEl?.src || nodeAttrs.src || '',
+        rect: {
+            x: left + (width / 2),
+            y: top,
+            width,
+            height,
+            top,
+            bottom,
+            left,
+            right,
+        },
+        attrs: {
+            width: nodeAttrs.width || null,
+            caption: nodeAttrs.caption || null,
+            textAlign: nodeAttrs.textAlign || null,
+            wrap: nodeAttrs.wrap || 'inline',
+            float: nodeAttrs.float || 'left',
+            posMode: nodeAttrs.posMode || 'paragraph',
+            offsetX: Number(nodeAttrs.offsetX || 0),
+            offsetY: Number(nodeAttrs.offsetY || 0),
+            zOrder: Number(nodeAttrs.zOrder || 0),
+        }
+    });
+};
+
 window.veyraSetImageSize = function (percentage) {
     if (!editor) return;
     const pct = Number(percentage);
     suppressImageDismissedUntil = Date.now() + 1500;
-    const targetPos = (editor.isActive('image') && editor.state.selection.from !== undefined)
-        ? editor.state.selection.from
-        : lastClickedImagePos;
+    const targetPos = resolveTargetImagePos();
 
     if (typeof targetPos === 'number') {
         try {
@@ -2786,25 +2872,7 @@ window.veyraSetImageSize = function (percentage) {
     blurWebViewSafely();
 
     requestAnimationFrame(() => {
-        const selectedImg = editor.view.dom.querySelector('.veyra-image-node.is-selected img, .veyra-image-node[data-selected="true"] img');
-        if (selectedImg) {
-            const r = selectedImg.getBoundingClientRect();
-            sendToNative({
-                type: 'IMAGE_CLICKED',
-                url: selectedImg.dataset?.veyraUri || selectedImg.src,
-                rect: {
-                    x: r.left + (r.width / 2),
-                    y: r.top,
-                    width: r.width,
-                    height: r.height,
-                    top: r.top,
-                    bottom: r.bottom,
-                    left: r.left,
-                    right: r.right,
-                },
-                attrs: { width: pct, textAlign: editor.getAttributes('image').textAlign || null }
-            });
-        }
+        window.__veyraEmitImageClicked(targetPos);
     });
 };
 
@@ -2885,42 +2953,203 @@ window.veyraDeleteImage = function () {
 window.veyraSetImageAlign = function (align) {
     if (!editor || !align) return;
     suppressImageDismissedUntil = Date.now() + 1500;
-    const targetPos = (editor.isActive('image') && editor.state.selection.from !== undefined)
-        ? editor.state.selection.from
-        : lastClickedImagePos;
+    const targetPos = resolveTargetImagePos();
+    const currentNode = typeof targetPos === 'number' ? editor.state.doc.nodeAt(targetPos) : null;
+    const currentAttrs = (currentNode && currentNode.type.name === 'image')
+        ? currentNode.attrs
+        : editor.getAttributes('image');
+    const wrap = currentAttrs?.wrap || 'inline';
 
-    if (typeof targetPos === 'number') {
-        try {
-            editor.chain().setNodeSelection(targetPos).setTextAlign(align).setNodeSelection(targetPos).run();
-        } catch (_) {
-            editor.chain().setTextAlign(align).run();
+    if (wrap === 'behind' || wrap === 'front') {
+        const pmEl = editor.view.dom;
+        const figEl = typeof targetPos === 'number' ? editor.view.nodeDOM(targetPos) : null;
+        const boxEl = figEl?.querySelector?.('.veyra-image-box');
+        const pmWidth = pmEl?.clientWidth || window.innerWidth || 360;
+        const boxWidth = boxEl?.offsetWidth || Math.round(pmWidth * ((currentAttrs.width || 100) / 100));
+        let nextOffsetX = 0;
+        if (align === 'center') {
+            nextOffsetX = Math.max(0, Math.round((pmWidth - boxWidth) / 2));
+        } else if (align === 'right') {
+            nextOffsetX = Math.max(0, Math.round(pmWidth - boxWidth));
         }
-    } else if (editor.isActive('image')) {
-        editor.chain().setTextAlign(align).run();
+        const updatePayload = { offsetX: nextOffsetX, textAlign: align };
+        try {
+            if (typeof targetPos === 'number') {
+                editor.chain().setNodeSelection(targetPos).updateAttributes('image', updatePayload).setNodeSelection(targetPos).run();
+            } else {
+                editor.chain().updateAttributes('image', updatePayload).run();
+            }
+        } catch (_) { }
+    } else if (wrap === 'square' || wrap === 'tight' || wrap === 'through') {
+        const nextFloat = align === 'right' ? 'right' : 'left';
+        try {
+            if (typeof targetPos === 'number') {
+                editor.chain().setNodeSelection(targetPos).updateAttributes('image', { float: nextFloat, textAlign: align }).setNodeSelection(targetPos).run();
+            } else {
+                editor.chain().updateAttributes('image', { float: nextFloat, textAlign: align }).run();
+            }
+        } catch (_) { }
+    } else {
+        if (typeof targetPos === 'number') {
+            try {
+                editor.chain().setNodeSelection(targetPos).updateAttributes('image', { textAlign: align }).setNodeSelection(targetPos).run();
+            } catch (_) {
+                editor.chain().setTextAlign(align).run();
+            }
+        } else if (editor.isActive('image')) {
+            editor.chain().updateAttributes('image', { textAlign: align }).run();
+        }
     }
+
     notifyToolbarStateChanged();
     blurWebViewSafely();
 
     requestAnimationFrame(() => {
-        const selectedImg = editor.view.dom.querySelector('.veyra-image-node.is-selected img, .veyra-image-node[data-selected="true"] img');
-        if (selectedImg) {
-            const r = selectedImg.getBoundingClientRect();
-            sendToNative({
-                type: 'IMAGE_CLICKED',
-                url: selectedImg.dataset?.veyraUri || selectedImg.src,
-                rect: {
-                    x: r.left + (r.width / 2),
-                    y: r.top,
-                    width: r.width,
-                    height: r.height,
-                    top: r.top,
-                    bottom: r.bottom,
-                    left: r.left,
-                    right: r.right,
-                },
-                attrs: { width: editor.getAttributes('image').width || null, textAlign: align }
-            });
+        window.__veyraEmitImageClicked(targetPos);
+    });
+};
+
+window.veyraSetImageWrap = function (wrapMode) {
+    if (!editor || !wrapMode) return;
+    suppressImageDismissedUntil = Date.now() + 1500;
+    const targetPos = resolveTargetImagePos();
+    const currentNode = typeof targetPos === 'number' ? editor.state.doc.nodeAt(targetPos) : null;
+    const currentAttrs = (currentNode && currentNode.type.name === 'image')
+        ? currentNode.attrs
+        : editor.getAttributes('image');
+    const prevWrap = currentAttrs?.wrap || 'inline';
+    const nextAttrs = { wrap: wrapMode };
+
+    if ((wrapMode === 'behind' || wrapMode === 'front') && prevWrap !== 'behind' && prevWrap !== 'front') {
+        const pmEl = editor.view.dom;
+        const figEl = typeof targetPos === 'number' ? editor.view.nodeDOM(targetPos) : null;
+        const boxEl = figEl?.querySelector?.('.veyra-image-box');
+        if (pmEl && boxEl) {
+            const pmRect = pmEl.getBoundingClientRect();
+            const boxRect = boxEl.getBoundingClientRect();
+            nextAttrs.offsetX = Math.max(0, Math.round(boxRect.left - pmRect.left));
+            nextAttrs.offsetY = 0;
         }
+    }
+
+    if (typeof targetPos === 'number') {
+        try {
+            editor.chain().setNodeSelection(targetPos).updateAttributes('image', nextAttrs).setNodeSelection(targetPos).run();
+        } catch (_) {
+            editor.chain().updateAttributes('image', nextAttrs).run();
+        }
+    } else if (editor.isActive('image')) {
+        editor.chain().updateAttributes('image', nextAttrs).run();
+    }
+
+    notifyToolbarStateChanged();
+    blurWebViewSafely();
+
+    requestAnimationFrame(() => {
+        window.__veyraEmitImageClicked(targetPos);
+    });
+};
+
+window.veyraToggleImagePosMode = function () {
+    if (!editor) return;
+    suppressImageDismissedUntil = Date.now() + 1500;
+    const targetPos = resolveTargetImagePos();
+    const currentNode = typeof targetPos === 'number' ? editor.state.doc.nodeAt(targetPos) : null;
+    const currentAttrs = (currentNode && currentNode.type.name === 'image')
+        ? currentNode.attrs
+        : editor.getAttributes('image');
+    const curMode = currentAttrs?.posMode === 'page' ? 'page' : 'paragraph';
+    const nextMode = curMode === 'page' ? 'paragraph' : 'page';
+
+    let nextOffsetX = Number(currentAttrs?.offsetX || 0);
+    let nextOffsetY = Number(currentAttrs?.offsetY || 0);
+
+    try {
+        const pmEl = editor.view.dom;
+        const figEl = typeof targetPos === 'number' ? editor.view.nodeDOM(targetPos) : null;
+        const boxEl = figEl?.querySelector?.('.veyra-image-box');
+        if (pmEl && figEl && boxEl) {
+            const pmRect = pmEl.getBoundingClientRect();
+            const figRect = figEl.getBoundingClientRect();
+            const boxRect = boxEl.getBoundingClientRect();
+            nextOffsetX = Math.round(boxRect.left - pmRect.left);
+            if (nextMode === 'page') {
+                nextOffsetY = Math.round(boxRect.top - pmRect.top);
+            } else {
+                nextOffsetY = Math.round(boxRect.top - figRect.top);
+            }
+        }
+    } catch (_) { }
+
+    const updatePayload = { posMode: nextMode, offsetX: nextOffsetX, offsetY: nextOffsetY };
+    if (typeof targetPos === 'number') {
+        try {
+            editor.chain().setNodeSelection(targetPos).updateAttributes('image', updatePayload).setNodeSelection(targetPos).run();
+        } catch (_) {
+            editor.chain().updateAttributes('image', updatePayload).run();
+        }
+    } else if (editor.isActive('image')) {
+        editor.chain().updateAttributes('image', updatePayload).run();
+    }
+
+    notifyToolbarStateChanged();
+    blurWebViewSafely();
+
+    requestAnimationFrame(() => {
+        window.__veyraEmitImageClicked(targetPos);
+    });
+};
+
+window.veyraStepImageZOrder = function (delta) {
+    if (!editor) return;
+    suppressImageDismissedUntil = Date.now() + 1500;
+    const targetPos = resolveTargetImagePos();
+    const currentNode = typeof targetPos === 'number' ? editor.state.doc.nodeAt(targetPos) : null;
+    const currentAttrs = (currentNode && currentNode.type.name === 'image')
+        ? currentNode.attrs
+        : editor.getAttributes('image');
+    const currentZ = Number(currentAttrs?.zOrder || 0);
+    const nextZ = Math.max(-5, Math.min(5, currentZ + Number(delta || 0)));
+
+    if (typeof targetPos === 'number') {
+        try {
+            editor.chain().setNodeSelection(targetPos).updateAttributes('image', { zOrder: nextZ }).setNodeSelection(targetPos).run();
+        } catch (_) {
+            editor.chain().updateAttributes('image', { zOrder: nextZ }).run();
+        }
+    } else if (editor.isActive('image')) {
+        editor.chain().updateAttributes('image', { zOrder: nextZ }).run();
+    }
+
+    notifyToolbarStateChanged();
+    blurWebViewSafely();
+
+    requestAnimationFrame(() => {
+        window.__veyraEmitImageClicked(targetPos);
+    });
+};
+
+window.veyraResetImagePos = function () {
+    if (!editor) return;
+    suppressImageDismissedUntil = Date.now() + 1500;
+    const targetPos = resolveTargetImagePos();
+    const resetPayload = { offsetX: 0, offsetY: 0, posMode: 'paragraph', zOrder: 0 };
+
+    if (typeof targetPos === 'number') {
+        try {
+            editor.chain().setNodeSelection(targetPos).updateAttributes('image', resetPayload).setNodeSelection(targetPos).run();
+        } catch (_) {
+            editor.chain().updateAttributes('image', resetPayload).run();
+        }
+    } else if (editor.isActive('image')) {
+        editor.chain().updateAttributes('image', resetPayload).run();
+    }
+
+    notifyToolbarStateChanged();
+    blurWebViewSafely();
+
+    requestAnimationFrame(() => {
+        window.__veyraEmitImageClicked(targetPos);
     });
 };
 
