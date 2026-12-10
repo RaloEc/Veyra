@@ -1769,8 +1769,8 @@ function BottomTabBarComponent() {
                     language === 'es' ? 'Permiso de Micrófono' : 'Microphone Permission',
                     {
                         description: language === 'es'
-                            ? 'Kuraly requiere acceso al micrófono para registrar notas o recordatorios por voz.'
-                            : 'Kuraly requires microphone access to record voice reminders.',
+                            ? 'Index requiere acceso al micrófono para registrar notas o recordatorios por voz.'
+                            : 'Index requires microphone access to record voice reminders.',
                     }
                 );
                 return;
@@ -3081,7 +3081,7 @@ function BottomTabBarComponent() {
                                 <Text style={[styles.createTitleText, { color: colors.textPrimary }]}>
                                     {proposal
                                         ? (language === 'es' ? 'Propuesta de IA' : 'AI Proposal')
-                                        : (language === 'es' ? 'Crear con Kuraly' : 'Create with Kuraly')}
+                                        : (language === 'es' ? 'Crear con Index' : 'Create with Index')}
                                 </Text>
                             </View>
                             <TouchableOpacity
@@ -3530,7 +3530,7 @@ function BottomTabBarComponent() {
                                     </View>
                                 )}
 
-                                {/* Mini-chat contextual para aclaraciones de Kuraly (arriba del input) */}
+                                {/* Mini-chat contextual para aclaraciones de Index (arriba del input) */}
                                 {chatMessages.length > 0 && (
                                     <View style={styles.createChatContainer}>
                                         <View style={styles.createChatHeader}>

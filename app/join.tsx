@@ -710,7 +710,7 @@ export default function JoinScreen() {
                         </Text>
                         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
                             {ownerEmail ? `${ownerEmail} te ha invitado a colaborar.` : 'Has recibido una invitación.'}
-                            {'\n\n'}Inicia sesión o crea una cuenta en Kuraly para unirte a este recurso compartido.
+                            {'\n\n'}Inicia sesión o crea una cuenta en Index para unirte a este recurso compartido.
                         </Text>
 
                         <View style={styles.buttonWrapper}>

@@ -1221,7 +1221,7 @@ function NotesScreenComponent({ hideBars = false }: { hideBars?: boolean } = {})
 
                         try {
                             await Share.share({
-                                title: language === 'es' ? 'Notas de Kuraly' : 'Kuraly Notes',
+                                title: language === 'es' ? 'Notas de Index' : 'Index Notes',
                                 message: shareText,
                             });
                         } catch (e) { }
@@ -1705,7 +1705,7 @@ function NotesScreenComponent({ hideBars = false }: { hideBars?: boolean } = {})
 
         try {
             await Share.share({
-                title: language === 'es' ? 'Notas de Kuraly' : 'Kuraly Notes',
+                title: language === 'es' ? 'Notas de Index' : 'Index Notes',
                 message: shareText,
             });
         } catch (e) { }

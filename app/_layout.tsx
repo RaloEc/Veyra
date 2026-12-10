@@ -284,6 +284,7 @@ export default function RootLayout() {
     const [loaded] = useFonts({
         Inter: require('@tamagui/font-inter/otf/Inter-Medium.otf'),
         InterBold: require('@tamagui/font-inter/otf/Inter-Bold.otf'),
+        SpaceGroteskBold: require('../assets/fonts/SpaceGrotesk-Bold.ttf'),
         ...APP_NOTE_FONTS_MAP,
     });
 

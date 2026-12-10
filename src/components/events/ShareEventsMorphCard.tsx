@@ -140,15 +140,15 @@ export function ShareEventsMorphCard({
         text += '────────────────────────\n';
         if (inviteCode) {
             text += isEs
-                ? `🔑 Código de invitación: ${inviteCode}\n(Pégalo en Kuraly > Unirse con código)\n\n`
-                : `🔑 Invitation code: ${inviteCode}\n(Paste it in Kuraly > Join with code)\n\n`;
+                ? `🔑 Código de invitación: ${inviteCode}\n(Pégalo en Index > Unirse con código)\n\n`
+                : `🔑 Invitation code: ${inviteCode}\n(Paste it in Index > Join with code)\n\n`;
         }
         if (link) {
             text += isEs
-                ? `👉 Abrir en la app Kuraly:\n${link}\n\n`
-                : `👉 Open in Kuraly app:\n${link}\n\n`;
+                ? `👉 Abrir en la app Index:\n${link}\n\n`
+                : `👉 Open in Index app:\n${link}\n\n`;
         }
-        text += 'Organizado con Kuraly ✨';
+        text += 'Organizado con Index ✨';
 
         return text;
     };
@@ -201,8 +201,8 @@ export function ShareEventsMorphCard({
                     isEs ? 'Inicio de sesión requerido' : 'Login required',
                     {
                         description: isEs
-                            ? 'Para compartir elementos con un enlace corto necesitas iniciar sesión en tu cuenta de Kuraly.'
-                            : 'To share items with a short link, please sign in to your Kuraly account.',
+                            ? 'Para compartir elementos con un enlace corto necesitas iniciar sesión en tu cuenta de Index.'
+                            : 'To share items with a short link, please sign in to your Index account.',
                     }
                 );
                 setIsSharing(false);
@@ -285,8 +285,8 @@ export function ShareEventsMorphCard({
 
             await Share.share({
                 title: isEs
-                    ? (isOnlyReminders ? 'Compartir recordatorios de Kuraly' : 'Compartir eventos de Kuraly')
-                    : (isOnlyReminders ? 'Share Kuraly Reminders' : 'Share Kuraly Events'),
+                    ? (isOnlyReminders ? 'Compartir recordatorios de Index' : 'Compartir eventos de Index')
+                    : (isOnlyReminders ? 'Share Index Reminders' : 'Share Index Events'),
                 message,
             });
 

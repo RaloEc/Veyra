@@ -262,8 +262,8 @@ export default function SettingsScreen() {
             toast.info(widget.title, {
                 description:
                     language === 'es'
-                        ? 'Puedes añadirlo manteniendo pulsada la pantalla de inicio y buscando Kuraly.'
-                        : 'You can add it by long-pressing your home screen and searching for Kuraly.',
+                        ? 'Puedes añadirlo manteniendo pulsada la pantalla de inicio y buscando Index.'
+                        : 'You can add it by long-pressing your home screen and searching for Index.',
             });
         }
     };
@@ -315,12 +315,12 @@ export default function SettingsScreen() {
                     : 'Cloud sync and backup for reminders and notes';
             case 'integrations':
                 return language === 'es'
-                    ? 'Conecta Google Drive para adjuntar archivos sin usar tu cuota de Kuraly'
-                    : 'Connect Google Drive to attach files without consuming Kuraly quota';
+                    ? 'Conecta Google Drive para adjuntar archivos sin usar tu cuota de Index'
+                    : 'Connect Google Drive to attach files without consuming Index quota';
             case 'legal':
                 return language === 'es'
-                    ? 'Políticas de privacidad, términos de servicio y versión de Kuraly'
-                    : 'Privacy policy, terms of service and Kuraly version';
+                    ? 'Políticas de privacidad, términos de servicio y versión de Index'
+                    : 'Privacy policy, terms of service and Index version';
             default:
                 return language === 'es'
                     ? 'Personaliza tus alertas, apariencia, widgets y cuenta'
@@ -1463,7 +1463,7 @@ export default function SettingsScreen() {
                                 icon={Smartphone}
                                 iconColor="#8B5CF6"
                                 iconBg={isDark ? 'rgba(139, 92, 246, 0.15)' : 'rgba(139, 92, 246, 0.10)'}
-                                title="Kuraly"
+                                title="Index"
                                 description={`v${Constants.expoConfig?.version || '1.0.0'} (${Platform.OS})`}
                                 value="Build 2026"
                             />
@@ -1474,9 +1474,9 @@ export default function SettingsScreen() {
                 {/* Pie de página con versión en el Hub principal */}
                 {currentSection === 'main' && (
                     <View style={styles.footerWrap}>
-                        <KuralyLogo size={20} style={{ marginBottom: 6 }} />
+                        <KuralyLogo size={24} style={{ marginBottom: 4 }} />
                         <Text style={[styles.footerVersion, { color: colors.textMuted }]}>
-                            Kuraly v{Constants.expoConfig?.version || '1.0.0'} ({Platform.OS})
+                            Index v{Constants.expoConfig?.version || '1.0.0'} ({Platform.OS})
                         </Text>
                     </View>
                 )}

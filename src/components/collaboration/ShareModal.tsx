@@ -451,7 +451,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             setTimeout(() => setCopiedId((prev) => (prev === 'latest' ? null : prev)), 2500);
 
             if (isEvent) {
-                const shareMessage = `📅 Te comparto el evento "${targetTitle}" en Kuraly.\n\n🔑 Código de invitación: ${invitation.invite_code}\n(Pégalo en Kuraly > Unirse con código)\n\n👉 O abre directamente:\n${inviteUrl}`;
+                const shareMessage = `📅 Te comparto el evento "${targetTitle}" en Index.\n\n🔑 Código de invitación: ${invitation.invite_code}\n(Pégalo en Index > Unirse con código)\n\n👉 O abre directamente:\n${inviteUrl}`;
                 await Share.share({
                     title: `Evento: ${targetTitle}`,
                     message: shareMessage,
@@ -490,7 +490,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
     const handleNativeShare = async (url: string, code: string) => {
         try {
-            const shareMessage = `¡Hola! Te invito a colaborar en "${targetTitle}" en Kuraly.\n\n🔑 Código de invitación: ${code}\n(Pégalo en Kuraly > Unirse con código)\n\n👉 O abre directamente:\n${url}`;
+            const shareMessage = `¡Hola! Te invito a colaborar en "${targetTitle}" en Index.\n\n🔑 Código de invitación: ${code}\n(Pégalo en Index > Unirse con código)\n\n👉 O abre directamente:\n${url}`;
             await Share.share({
                 title: `Colaborar en ${targetTitle}`,
                 message: shareMessage,

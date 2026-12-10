@@ -65,8 +65,8 @@ export function ShareEventsModal({
     const buildFormattedText = (link?: string, inviteCode?: string): string => {
         const count = events.length;
         const header = isEs
-            ? `📅 ${count === 1 ? 'Evento' : `${count} Eventos`} en Kuraly`
-            : `📅 ${count === 1 ? 'Event' : `${count} Events`} on Kuraly`;
+            ? `📅 ${count === 1 ? 'Evento' : `${count} Eventos`} en Index`
+            : `📅 ${count === 1 ? 'Event' : `${count} Events`} on Index`;
 
         let text = `${header}\n`;
         text += '────────────────────────\n';
@@ -90,15 +90,15 @@ export function ShareEventsModal({
         text += '────────────────────────\n';
         if (inviteCode) {
             text += isEs
-                ? `🔑 Código de invitación: ${inviteCode}\n(Pégalo en Kuraly > Unirse con código)\n\n`
-                : `🔑 Invitation code: ${inviteCode}\n(Paste it in Kuraly > Join with code)\n\n`;
+                ? `🔑 Código de invitación: ${inviteCode}\n(Pégalo en Index > Unirse con código)\n\n`
+                : `🔑 Invitation code: ${inviteCode}\n(Paste it in Index > Join with code)\n\n`;
         }
         if (link) {
             text += isEs
-                ? `👉 Abrir en la app Kuraly:\n${link}\n\n`
-                : `👉 Open in Kuraly app:\n${link}\n\n`;
+                ? `👉 Abrir en la app Index:\n${link}\n\n`
+                : `👉 Open in Index app:\n${link}\n\n`;
         }
-        text += 'Organizado con Kuraly ✨';
+        text += 'Organizado con Index ✨';
 
         return text;
     };
@@ -136,8 +136,8 @@ export function ShareEventsModal({
                     isEs ? 'Inicio de sesión requerido' : 'Login required',
                     {
                         description: isEs
-                            ? 'Para compartir eventos con un enlace corto necesitas iniciar sesión en tu cuenta de Kuraly.'
-                            : 'To share events with a short link, please sign in to your Kuraly account.',
+                            ? 'Para compartir eventos con un enlace corto necesitas iniciar sesión en tu cuenta de Index.'
+                            : 'To share events with a short link, please sign in to your Index account.',
                     }
                 );
                 setIsSharing(false);
@@ -184,7 +184,7 @@ export function ShareEventsModal({
             const message = buildFormattedText(shareLink, rawInviteCode);
 
             await Share.share({
-                title: isEs ? 'Compartir eventos de Kuraly' : 'Share Kuraly Events',
+                title: isEs ? 'Compartir eventos de Index' : 'Share Index Events',
                 message,
             });
 

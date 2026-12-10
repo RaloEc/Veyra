@@ -1,5 +1,5 @@
 /**
- * Kuraly Design System — Tokens
+ * Index Design System — Tokens
  */
 
 export const KURALY_TOKENS = {
@@ -218,13 +218,13 @@ export const KURALY_TOKENS = {
 
 export const VEYRA_TOKENS = KURALY_TOKENS;
 
-export type KuralyRadii = keyof typeof KURALY_TOKENS.radii;
-export type KuralySpacing = keyof typeof KURALY_TOKENS.spacing;
-export type VeyraRadii = KuralyRadii;
-export type VeyraSpacing = KuralySpacing;
+export type IndexRadii = keyof typeof KURALY_TOKENS.radii;
+export type IndexSpacing = keyof typeof KURALY_TOKENS.spacing;
+export type VeyraRadii = IndexRadii;
+export type VeyraSpacing = IndexSpacing;
 export type ControlLevelType = 'normal' | 'strict' | 'critical';
 
-export interface KuralyPalette {
+export interface IndexPalette {
     bg: string;
     navBar: string;
     surface: string;
@@ -246,4 +246,4 @@ export interface KuralyPalette {
     glassBackdrop: string;
 }
 
-export type VeyraPalette = KuralyPalette;
+export type VeyraPalette = IndexPalette;

@@ -219,7 +219,7 @@ export default function ProfileScreen() {
                     style: 'destructive',
                     onPress: async () => {
                         await signOut();
-                        showToast('info', t('profile.logged_out_title', 'Sesión cerrada'), t('profile.logged_out_msg', 'Has salido de tu cuenta de Kuraly'));
+                        showToast('info', t('profile.logged_out_title', 'Sesión cerrada'), t('profile.logged_out_msg', 'Has salido de tu cuenta de Index'));
                     },
                 },
             ]
@@ -393,7 +393,7 @@ export default function ProfileScreen() {
                                 <View style={styles.onlineDot} />
                                 <View style={{ gap: 2 }}>
                                     <Text style={[styles.cloudStatusTitle, { color: colors.textPrimary, fontSize: typography.bodyMedium.fontSize }]}>
-                                        {t('profile.connected_cloud', 'Kuraly Cloud Conectado')}
+                                        {t('profile.connected_cloud', 'Index Cloud Conectado')}
                                     </Text>
                                     <Text style={[styles.cloudStatusSub, { color: colors.textMuted, fontSize: typography.caption.fontSize }]}>
                                         {isSyncing

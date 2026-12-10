@@ -66,14 +66,14 @@ export default function HelpScreen() {
 
     const handleContactSupport = () => {
         const email = 'soporte@kuraly.app';
-        const subject = encodeURIComponent('Soporte Kuraly - Consulta');
-        const body = encodeURIComponent('Hola equipo de Kuraly,\n\n[Escribe tu consulta aquí]');
+        const subject = encodeURIComponent('Soporte Index - Consulta');
+        const body = encodeURIComponent('Hola equipo de Index,\n\n[Escribe tu consulta aquí]');
         Linking.openURL(`mailto:${email}?subject=${subject}&body=${body}`);
     };
 
     const handleReportBug = () => {
         const email = 'soporte@kuraly.app';
-        const subject = encodeURIComponent(`Reporte de Error - Kuraly (${Platform.OS})`);
+        const subject = encodeURIComponent(`Reporte de Error - Index (${Platform.OS})`);
         const body = encodeURIComponent(
             `Detalles del dispositivo:\n- Plataforma: ${Platform.OS}\n- Versión de App: 1.0.0\n\nDescripción del problema:\n[Describe el error aquí]`
         );

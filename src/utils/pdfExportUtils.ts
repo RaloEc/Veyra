@@ -127,7 +127,7 @@ export function buildPdfHtml(
     } = options;
 
     const cleanTitle = title?.trim() || 'Documento';
-    const activeFontCss = getFontFamilyCss(fontFamily) || "'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif";
+    const activeFontCss = getFontFamilyCss(fontFamily) || "Aptos, 'Aptos Display', Calibri, Carlito, 'Segoe UI', 'Liberation Sans', Arial, sans-serif";
     const hfConfig = a4HeaderFooterConfig || DEFAULT_A4_HEADER_FOOTER_CONFIG;
 
     const currentDateFormatted = new Intl.DateTimeFormat('es-ES', {
@@ -227,23 +227,23 @@ export function buildPdfHtml(
             margin: 0;
             padding: 0;
             background: #FFFFFF;
-            color: #1F2937;
+            color: #000000;
             font-family: ${activeFontCss};
-            font-size: 10.5pt;
-            line-height: 1.7;
+            font-size: 12pt;
+            line-height: 1.08;
             -webkit-font-smoothing: antialiased;
         }
 
         .pdf-page-sheet {
             width: 210mm;
             min-height: 297mm;
-            padding: 25mm 30mm 25mm 30mm;
+            padding: 25.4mm 25.4mm 25.4mm 25.4mm;
             box-sizing: border-box;
             position: relative;
             display: flex;
             flex-direction: column;
             background: #FFFFFF;
-            color: #1F2937;
+            color: #000000;
             page-break-after: always;
             break-after: page;
         }
@@ -259,8 +259,8 @@ export function buildPdfHtml(
             top: 0;
             left: 0;
             right: 0;
-            height: 25mm;
-            padding: 0 30mm;
+            height: 25.4mm;
+            padding: 0 25.4mm;
             box-sizing: border-box;
             display: flex;
             align-items: center;
@@ -278,18 +278,22 @@ export function buildPdfHtml(
             overflow-wrap: break-word;
         }
 
+        .sheet-body > *:first-child {
+            margin-top: 0 !important;
+        }
+
         .sheet-footer-band {
             position: absolute;
             bottom: 0;
             left: 0;
             right: 0;
-            height: 25mm;
-            padding: 0 30mm;
+            height: 25.4mm;
+            padding: 0 25.4mm;
             box-sizing: border-box;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            font-size: 8.5pt;
+            font-size: 9pt;
             color: #94A3B8;
             z-index: 10;
         }
@@ -300,61 +304,77 @@ export function buildPdfHtml(
         }
 
         p {
-            font-size: 10.5pt;
-            line-height: 1.7;
-            margin: 0.25rem 0 0.5rem 0;
+            font-size: 12pt;
+            line-height: 1.08;
+            margin: 0 0 8pt 0;
             width: 100%;
             word-wrap: break-word;
-            color: #1F2937;
+            color: #000000;
         }
 
         h1 {
-            font-size: 1.5em;
+            font-size: 16pt;
             font-weight: 700;
-            color: #0F172A;
-            margin: 16px 0 8px 0;
-            line-height: 1.25;
+            color: #000000;
+            margin: 12pt 0 4pt 0;
+            line-height: 1.15;
         }
 
         h2 {
-            font-size: 1.25em;
+            font-size: 14pt;
             font-weight: 700;
-            color: #1E293B;
-            margin: 14px 0 6px 0;
-            line-height: 1.3;
+            color: #000000;
+            margin: 10pt 0 4pt 0;
+            line-height: 1.15;
         }
 
         h3 {
-            font-size: 1.1em;
+            font-size: 12pt;
             font-weight: 600;
-            color: #334155;
-            margin: 12px 0 5px 0;
-            line-height: 1.35;
+            color: #000000;
+            margin: 8pt 0 2pt 0;
+            line-height: 1.15;
         }
 
         ul, ol {
-            margin: 6px 0 10px 0;
-            padding-left: 22px;
+            margin: 6pt 0;
+            padding-left: 19.2pt;
         }
 
         li {
-            margin-bottom: 3px;
-            line-height: 1.7;
+            margin: 2.4pt 0;
+            padding-left: 1.8pt;
+            line-height: 1.08;
+        }
+
+        ul li > p,
+        ol li > p,
+        li[data-type="taskItem"] p {
+            margin: 0 !important;
         }
 
         input[type="checkbox"] {
             width: 13px;
             height: 13px;
             margin-right: 8px;
-            accent-color: #6366F1;
+            accent-color: #0D9488;
             vertical-align: middle;
+            pointer-events: none;
+        }
+
+        li[data-type="taskItem"][data-checked="true"] > div,
+        li[data-type="taskItem"][data-checked="true"] > div > p,
+        li[data-type="taskItem"][data-checked="true"] > p {
+            text-decoration: line-through;
+            color: #64748b;
+            opacity: 0.75;
         }
 
         table {
             width: 100%;
             border-collapse: collapse;
-            margin: 10px 0;
-            font-size: 0.9em;
+            margin: 10px 0 0 0;
+            font-size: 1em;
             page-break-inside: auto;
         }
 
@@ -364,9 +384,14 @@ export function buildPdfHtml(
 
         th, td {
             border: 1px solid #CBD5E1;
-            padding: 4px 8px;
+            padding: 5px 9px;
             vertical-align: middle;
-            line-height: 1.35;
+            line-height: 1.08;
+        }
+
+        table p {
+            margin: 0 !important;
+            line-height: 1.08 !important;
         }
 
         th {
@@ -376,12 +401,20 @@ export function buildPdfHtml(
 
         blockquote {
             border-left: 3px solid #6366F1;
-            padding: 6px 14px;
-            margin: 10px 0;
+            padding: 5.4pt 10.2pt 5.4pt 12pt;
+            margin: 10.2pt 0;
             color: #475569;
             background-color: #F8FAFC;
             border-radius: 0 4px 4px 0;
             font-style: italic;
+        }
+
+        blockquote p {
+            margin: 0;
+        }
+
+        blockquote p:not(:last-child) {
+            margin-bottom: 4.2pt;
         }
 
         img {
@@ -405,11 +438,11 @@ export function buildPdfHtml(
         pre {
             background: #1E293B;
             color: #F8FAFC;
-            padding: 10px 14px;
+            padding: 10.2pt 13.2pt;
             border-radius: 6px;
-            font-size: 12px;
+            font-size: 10pt;
             line-height: 1.45;
-            margin: 10px 0;
+            margin: 10.2pt 0;
             overflow: hidden;
         }
 
@@ -574,7 +607,7 @@ export async function exportNoteToPdf(
             await Sharing.shareAsync(fileToShare, {
                 UTI: '.pdf',
                 mimeType: 'application/pdf',
-                dialogTitle: title?.trim() || 'Nota Kuraly',
+                dialogTitle: title?.trim() || 'Nota Index',
             });
         } catch (shareErr) {
             console.warn('[exportNoteToPdf] Sharing.shareAsync rechazado, intentando fallback con IntentLauncher:', shareErr);

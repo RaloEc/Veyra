@@ -402,7 +402,7 @@ export default function SearchScreen() {
                 };
             default:
                 return {
-                    label: 'Kuraly',
+                    label: 'Index',
                     icon: Sparkles,
                     color: accent.primary,
                     bg: `${accent.primary}20`,
@@ -528,7 +528,7 @@ export default function SearchScreen() {
                         style={[styles.searchInput, { color: colors.textPrimary }]}
                         value={query}
                         onChangeText={setQuery}
-                        placeholder={language === 'es' ? 'Buscar en Kuraly...' : 'Search in Kuraly...'}
+                        placeholder={language === 'es' ? 'Buscar en Index...' : 'Search in Index...'}
                         placeholderTextColor={colors.textMuted}
                         autoFocus={true}
                         returnKeyType="search"

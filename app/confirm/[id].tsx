@@ -70,7 +70,7 @@ const MOCK_TEST_REMINDER: Reminder = {
     id: 'test',
     user_id: 'preview_user',
     title: '⚡ Alarma Crítica de Prueba',
-    description: '¡Éxito! Kuraly encendió la pantalla y sonó con máxima prioridad.',
+    description: '¡Éxito! Index encendió la pantalla y sonó con máxima prioridad.',
     due_date_ms: 1773700000000,
     control_level: 'critical',
     priority: 2,

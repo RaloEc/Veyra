@@ -147,7 +147,7 @@ export const GlobalCreateModal: React.FC<GlobalCreateModalProps> = ({ visible, o
             {icon}
             <Text style={[styles.badgeText, { color: colors.textPrimary }]}>{typeLabel}</Text>
           </View>
-          <Text style={styles.confidenceText}>✨ IA Kuraly</Text>
+          <Text style={styles.confidenceText}>✨ IA Index</Text>
         </View>
 
         <View style={styles.detailsBox}>
@@ -206,7 +206,7 @@ export const GlobalCreateModal: React.FC<GlobalCreateModalProps> = ({ visible, o
                 <View style={styles.titleWithIcon}>
                   <Sparkles size={20} color={accent.primary as any} />
                   <Text style={[styles.sheetTitle, { color: colors.textPrimary }]}>
-                    {language === 'es' ? 'Crear con Kuraly' : 'Create with Kuraly'}
+                    {language === 'es' ? 'Crear con Index' : 'Create with Index'}
                   </Text>
                 </View>
                 <TouchableOpacity onPress={handleClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
@@ -214,7 +214,7 @@ export const GlobalCreateModal: React.FC<GlobalCreateModalProps> = ({ visible, o
                 </TouchableOpacity>
               </View>
 
-              {/* Mini-chat contextual para aclaraciones de Kuraly (arriba del input) */}
+              {/* Mini-chat contextual para aclaraciones de Index (arriba del input) */}
               {chatMessages.length > 0 && !proposal && (
                 <View style={styles.chatContainer}>
                   <View style={styles.chatHeader}>

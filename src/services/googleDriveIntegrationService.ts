@@ -125,7 +125,7 @@ async function getAccessTokenOrThrow(): Promise<string> {
     error,
   } = await supabase.auth.getSession();
   if (error || !session?.access_token) {
-    throw new Error('Inicia sesión en Kuraly antes de conectar Google Drive.');
+    throw new Error('Inicia sesión en Index antes de conectar Google Drive.');
   }
   return session.access_token;
 }

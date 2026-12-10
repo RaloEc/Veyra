@@ -1501,7 +1501,7 @@ export default function NoteDetailAndEditScreen() {
         if (!useStore.getState().session?.user) {
             Alert.alert(
                 'Inicia sesión',
-                'Necesitas iniciar sesión en Kuraly para adjuntar archivos desde Google Drive.',
+                'Necesitas iniciar sesión en Index para adjuntar archivos desde Google Drive.',
             );
             return;
         }

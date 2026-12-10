@@ -270,7 +270,7 @@ export function A4HeaderFooterModal({
                                 </View>
                             </View>
                             <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-                                Compatible y sincronizado con Kuraly Web
+                                Compatible y sincronizado con Index Web
                             </Text>
                         </View>
                         <VeyraIconButton
@@ -526,7 +526,7 @@ export function A4HeaderFooterModal({
                                             <Cloud size={14} color={accent.primary as any} />
                                         </View>
                                         <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>
-                                            Quedará disponible para todas tus notas y sincronizado con Kuraly Web.
+                                            Quedará disponible para todas tus notas y sincronizado con Index Web.
                                         </Text>
                                         <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
                                             <TextInput

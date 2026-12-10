@@ -1090,7 +1090,7 @@ export const VeyraTiptapYjsEditor = forwardRef<VeyraTiptapEditorRef, VeyraTiptap
                                         process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
                                         'sb_publishable_5y3OReimX6RP2Tcpl8Ailw_V52PADlk';
 
-                                    const systemPrompt = `Eres el asistente de IA integrado en el editor de notas de Kuraly.
+                                    const systemPrompt = `Eres el asistente de IA integrado en el editor de notas de Index.
 El usuario te dará una orden que comienza tras el comando /ia.
 Tu objetivo es responder SIEMPRE un JSON válido con la siguiente estructura:
 {

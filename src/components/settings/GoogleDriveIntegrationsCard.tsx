@@ -155,7 +155,7 @@ export const GoogleDriveIntegrationsCard: React.FC = () => {
           <View style={{ flex: 1 }}>
             <Text style={[styles.title, { color: colors.textPrimary }]}>Google Drive</Text>
             <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-              Inicia sesión en Kuraly para conectar tu almacenamiento externo de Google Drive.
+              Inicia sesión en Index para conectar tu almacenamiento externo de Google Drive.
             </Text>
           </View>
         </View>
@@ -181,13 +181,13 @@ export const GoogleDriveIntegrationsCard: React.FC = () => {
 
   return (
     <View style={{ gap: 12 }}>
-      {/* Cuotas de Kuraly Cloud y Google Drive */}
+      {/* Cuotas de Index Cloud y Google Drive */}
       <View style={[styles.card, cardStyle]}>
         <View style={styles.quotaHeader}>
           <View style={styles.titleBadgeRow}>
             <Cloud size={16} color={accent.primary as any} />
             <Text style={[styles.quotaTitle, { color: colors.textPrimary }]}>
-              Kuraly Cloud y Google Drive
+              Index Cloud y Google Drive
             </Text>
             {isPremium && <ProBadge />}
           </View>
@@ -291,7 +291,7 @@ export const GoogleDriveIntegrationsCard: React.FC = () => {
           <Text style={[styles.subtitle, { color: colors.textMuted }]}>
             {isConnected || needsReauth
               ? integration?.google_email || 'Cuenta de Google autorizada'
-              : 'Adjunta archivos por referencia con permiso mínimo drive.file sin usar cuota de Kuraly.'}
+              : 'Adjunta archivos por referencia con permiso mínimo drive.file sin usar cuota de Index.'}
           </Text>
         </View>
 

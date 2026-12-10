@@ -253,7 +253,8 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
             line-height: 1.08 !important;
             text-align: left;
             background-color: #FFFFFF !important;
-            border: 1px solid #E2E8F0 !important;
+            border: none !important;
+            outline: 1px solid #E2E8F0 !important;
             box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08) !important;
         }
         .a4-virtual-page-break {
@@ -267,6 +268,9 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
         .a4-measuring .a4-virtual-page-break {
             display: none !important;
             height: 0 !important;
+        }
+        html.a4-page-mode .ProseMirror > *:first-child {
+            margin-top: 0 !important;
         }
         html.a4-page-mode .ProseMirror p {
             font-size: 12pt !important;
@@ -304,12 +308,14 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
         }
         html.dark.a4-page-mode .ProseMirror {
             background-color: #16181D !important;
-            border: 1px solid rgba(255, 255, 255, 0.08) !important;
+            border: none !important;
+            outline: 1px solid rgba(255, 255, 255, 0.08) !important;
             box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45) !important;
         }
         html.amoled.a4-page-mode .ProseMirror {
             background-color: #101216 !important;
-            border: 1px solid rgba(255, 255, 255, 0.12) !important;
+            border: none !important;
+            outline: 1px solid rgba(255, 255, 255, 0.12) !important;
             box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6) !important;
         }
 

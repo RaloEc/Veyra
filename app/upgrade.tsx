@@ -51,7 +51,7 @@ export default function UpgradeScreen() {
         {
             icon: Cloud,
             title: 'Almacenamiento en la nube',
-            description: 'Imágenes y adjuntos propios sincronizados en Kuraly Cloud',
+            description: 'Imágenes y adjuntos propios sincronizados en Index Cloud',
             free: '50 MiB',
             pro: '300 MiB',
             iconColor: '#3B82F6',
@@ -120,7 +120,7 @@ export default function UpgradeScreen() {
                     onPress={() => router.back()}
                 />
                 <Text style={[styles.headerTitle, { color: colors.textPrimary, fontSize: 20 }]}>
-                    Kuraly Pro
+                    Index Pro
                 </Text>
                 <View style={{ width: 34 }} />
             </View>

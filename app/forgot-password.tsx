@@ -21,6 +21,7 @@ import { VeyraIconButton } from '../src/components/ui/VeyraIconButton';
 import { VeyraButton } from '../src/components/ui/VeyraButton';
 import { VeyraSurface } from '../src/components/ui/VeyraSurface';
 import { KuralyLogo } from '../src/components/ui/KuralyLogo';
+import { IndexWordmark } from '../src/components/ui/IndexWordmark';
 
 export default function ForgotPasswordScreen() {
     const router = useRouter();
@@ -167,11 +168,9 @@ export default function ForgotPasswordScreen() {
                         {/* Title group con branding de Veyra */}
                         <View style={styles.titleGroup}>
                             <View style={styles.brandRow}>
-                                <View style={[styles.brandBadge, { backgroundColor: `${accent.primary}18`, borderColor: `${accent.primary}35` }]}>
-                                    <KuralyLogo size={16} />
-                                    <Text style={[styles.brandBadgeText, { color: accent.primary }]}>
-                                        Kuraly
-                                    </Text>
+                                <View style={[styles.brandBadge, { backgroundColor: `${accent.primary}18`, borderColor: `${accent.primary}35`, gap: 5 }]}>
+                                    <KuralyLogo size={19} />
+                                    <IndexWordmark fontSize={14} />
                                 </View>
                             </View>
 

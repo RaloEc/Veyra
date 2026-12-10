@@ -1,7 +1,7 @@
 import { useStore } from '../store/useStore';
 import { useAccentColor, AccentTheme } from './accentColors';
 import { useResolvedTheme } from './useResolvedTheme';
-import { KURALY_TOKENS, ControlLevelType, KuralyPalette } from './tokens';
+import { KURALY_TOKENS, ControlLevelType, IndexPalette } from './tokens';
 
 /**
  * useVeyraTheme
@@ -15,7 +15,7 @@ export function useVeyraTheme() {
     const accentTheme = (useStore(state => state.accentTheme) || 'teal') as AccentTheme;
     const accentPalette = useAccentColor();
 
-    const modeColors: KuralyPalette = isAmoled
+    const modeColors: IndexPalette = isAmoled
         ? KURALY_TOKENS.colors.amoled
         : (isDark ? KURALY_TOKENS.colors.dark : KURALY_TOKENS.colors.light);
 

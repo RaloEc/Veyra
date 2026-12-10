@@ -1858,7 +1858,7 @@ export default function HomeScreen() {
 
             message += `----------------------------------------\n`;
             message += `${t('briefing.share_summary', { count: allSorted.length, completed: todayCompletedList.length })}\n`;
-            message += `Kuraly`;
+            message += `Index`;
 
             await Share.share({
                 title: `${t('briefing.share_title', { defaultValue: 'Agenda del día' })} - ${dateStr}`,

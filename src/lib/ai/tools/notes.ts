@@ -5,7 +5,7 @@ import { ToolDefinition } from '../providers/provider';
 export const noteToolDefinitions: ToolDefinition[] = [
   {
     name: 'create_note',
-    description: 'Crea una nota con título y contenido en Kuraly.',
+    description: 'Crea una nota con título y contenido en Index.',
     parameters: {
       type: 'object',
       properties: {

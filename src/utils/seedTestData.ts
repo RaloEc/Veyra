@@ -82,8 +82,8 @@ export async function seedTestData() {
 
     // En Carpeta Proyectos & Trabajo (Fijada)
     await NoteService.createNote(
-        'Filosofía de Diseño y Arquitectura Kuraly',
-        '<h1>Principios Fundamentales de Kuraly</h1><p>Kuraly está concebida como una herramienta de disciplina y productividad personal enfocada en velocidad, control y elegancia.</p><ul><li><b>Local-First:</b> Almacenamiento local ultrarrápido con SQLite sin latencia de red.</li><li><b>Diseño Consistente:</b> Superficies con elevación sutil, tipografía cuidada y micro-animaciones fluidas.</li><li><b>Disciplina Inteligente:</b> Niveles de control estrictos para eliminar la procrastinación.</li></ul>',
+        'Filosofía de Diseño y Arquitectura Index',
+        '<h1>Principios Fundamentales de Index</h1><p>Index está concebida como una herramienta de disciplina y productividad personal enfocada en velocidad, control y elegancia.</p><ul><li><b>Local-First:</b> Almacenamiento local ultrarrápido con SQLite sin latencia de red.</li><li><b>Diseño Consistente:</b> Superficies con elevación sutil, tipografía cuidada y micro-animaciones fluidas.</li><li><b>Disciplina Inteligente:</b> Niveles de control estrictos para eliminar la procrastinación.</li></ul>',
         undefined,
         undefined,
         true, // Fijada

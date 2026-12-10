@@ -428,7 +428,7 @@ function formatPromptWithHistory(
     .slice(-6);
   if (valid.length === 0) return baseText;
 
-  const lines = valid.map((m: any) => `${m.role === 'user' ? 'Usuario' : 'Kuraly'}: ${m.text.trim()}`);
+  const lines = valid.map((m: any) => `${m.role === 'user' ? 'Usuario' : 'Index'}: ${m.text.trim()}`);
   return [
     'Historial de conversación reciente (úsalos para resolver referencias o respuestas a tu pregunta anterior):',
     ...lines,
@@ -501,7 +501,7 @@ export class AIService {
         },
       };
 
-      const systemPrompt = `Eres el asistente inteligente de Kuraly, una app de productividad con Recordatorios, Eventos y Notas.
+      const systemPrompt = `Eres el asistente inteligente de Index, una app de productividad con Recordatorios, Eventos y Notas.
 Tu objetivo es clasificar e interpretar la intención del usuario devolviendo ÚNICAMENTE un objeto JSON válido acorde al schema 'AIActionProposal'.
 
 Contexto temporal del usuario:
@@ -553,7 +553,7 @@ Reglas:
      * Si es mover notas: usa action: "move_note".
      * Si es eliminar: usa action: "delete_filtered".
 8. Devuelve JSON sin formato markdown ni comillas triples adicionales.
-9. Si devuelves "action": "clarify", nunca saludes ni llames al usuario "Veyra" ni "Kuraly" (esos son nombres de la app); haz la pregunta directamente en español natural.`;
+9. Si devuelves "action": "clarify", nunca saludes ni llames al usuario "Veyra" ni "Index" (esos son nombres de la app); haz la pregunta directamente en español natural.`;
 
       const rawProposal = await this.provider.generateStructured<unknown>(
         input,
@@ -627,7 +627,7 @@ Reglas:
         },
       };
 
-      const systemPrompt = `Eres el asistente inteligente de edición de Kuraly. El usuario ya tiene datos creados y desea MODIFICARLOS, MOVERLOS o ELIMINARLOS usando lenguaje natural.
+      const systemPrompt = `Eres el asistente inteligente de edición de Index. El usuario ya tiene datos creados y desea MODIFICARLOS, MOVERLOS o ELIMINARLOS usando lenguaje natural.
 Tu objetivo es interpretar la orden del usuario y devolver ÚNICAMENTE un objeto JSON válido acorde al schema 'AIActionProposal'.
 
 Contexto temporal del usuario:
@@ -763,7 +763,7 @@ Devuelve JSON sin formato markdown ni comillas triples adicionales.`;
         },
       };
 
-      const systemPrompt = `Eres el asistente inteligente de Kuraly, una app de productividad con Recordatorios, Eventos y Notas.
+      const systemPrompt = `Eres el asistente inteligente de Index, una app de productividad con Recordatorios, Eventos y Notas.
 Escucha el audio adjunto en el que el usuario te dice qué desea registrar o modificar. Tu objetivo es clasificar e interpretar su intención devolviendo ÚNICAMENTE un objeto JSON válido con la acción y la transcripción.
 
 Contexto temporal del usuario:
@@ -892,7 +892,7 @@ Reglas:
         },
       };
 
-      const systemPrompt = `Eres el asistente inteligente de Kuraly, una app de productividad con Recordatorios, Eventos y Notas.
+      const systemPrompt = `Eres el asistente inteligente de Index, una app de productividad con Recordatorios, Eventos y Notas.
 Analiza con máxima precisión la imagen, imágenes o documentos adjuntos (pueden ser horarios de clases, tablas semanales, facturas, recibos, citas médicas, volantes o apuntes). Si hay múltiples archivos adjuntos, integra y combina la información sin duplicar.
 
 Contexto temporal del usuario:

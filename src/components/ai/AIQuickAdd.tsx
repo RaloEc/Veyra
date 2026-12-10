@@ -146,7 +146,7 @@ export const AIQuickAdd: React.FC<AIQuickAddProps> = ({ onSuccess, onDismiss }) 
 
   return (
     <View style={[styles.container, isDark ? styles.containerDark : styles.containerLight]}>
-      {/* Mini-chat contextual para aclaraciones de Kuraly (arriba del input) */}
+      {/* Mini-chat contextual para aclaraciones de Index (arriba del input) */}
       {chatMessages.length > 0 && !proposal && (
         <View style={styles.chatContainer}>
           <View style={styles.chatHeader}>
