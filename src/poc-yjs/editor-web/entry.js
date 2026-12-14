@@ -8,8 +8,7 @@ import Color from '@tiptap/extension-color';
 import Highlight from '@tiptap/extension-highlight';
 import TextStyle from '@tiptap/extension-text-style';
 import FontFamily from '@tiptap/extension-font-family';
-import TaskList from '@tiptap/extension-task-list';
-import TaskItem from '@tiptap/extension-task-item';
+import { CustomTaskList, CustomTaskItem } from './tasklist-extension.js';
 import { Table } from '@tiptap/extension-table';
 import { TableRow } from '@tiptap/extension-table-row';
 import { TableHeader } from '@tiptap/extension-table-header';
@@ -115,6 +114,38 @@ const FontSize = Extension.create({
                 return chain().setMark('textStyle', { fontSize: null }).removeEmptyTextStyle().run();
             },
         };
+    },
+
+    addProseMirrorPlugins() {
+        return [
+            new Plugin({
+                key: new PluginKey('fontSizeKeepOnEnter'),
+                appendTransaction(transactions, oldState, newState) {
+                    if (!transactions.some((tr) => tr.docChanged)) return null;
+                    if (!newState.selection.empty) return null;
+
+                    const { $from } = newState.selection;
+                    if ($from.parent.type.name !== 'paragraph' || $from.parent.content.size !== 0) {
+                        return null;
+                    }
+                    if ($from.pos <= oldState.selection.$from.pos) return null;
+
+                    const prevMarks = oldState.storedMarks || oldState.selection.$from.marks();
+                    const fontSizeMark = prevMarks.find(
+                        (m) => m.type.name === 'textStyle' && Boolean(m.attrs && m.attrs.fontSize)
+                    );
+                    if (!fontSizeMark) return null;
+
+                    const currentStored = newState.storedMarks || [];
+                    const alreadyHasFontSize = currentStored.some(
+                        (m) => m.type.name === 'textStyle' && Boolean(m.attrs && m.attrs.fontSize)
+                    );
+                    if (alreadyHasFontSize) return null;
+
+                    return newState.tr.addStoredMark(fontSizeMark);
+                },
+            }),
+        ];
     },
 });
 
@@ -1221,8 +1252,8 @@ function initEditor(fragmentName) {
             BookmarkNode,
             BookmarkPrompt,
             CustomLink,
-            TaskList,
-            TaskItem.configure({
+            CustomTaskList,
+            CustomTaskItem.configure({
                 nested: true,
                 onReadOnlyChecked: () => true
             }),
@@ -3330,6 +3361,97 @@ window.veyraSetFont = function (fontFamily) {
     notifyToolbarStateChanged();
 };
 
+function transformVeyraTextCase(text, mode, state) {
+    switch (mode) {
+        case 'lower':
+            return text.toLocaleLowerCase('es');
+        case 'upper':
+            return text.toLocaleUpperCase('es');
+        case 'toggle': {
+            let out = '';
+            for (const ch of text) {
+                const lower = ch.toLocaleLowerCase('es');
+                const upper = ch.toLocaleUpperCase('es');
+                out += ch === lower ? upper : lower;
+            }
+            return out;
+        }
+        case 'title': {
+            let wordStart = state ? state.wordStart : true;
+            let out = '';
+            for (const ch of text) {
+                if (/\p{L}/u.test(ch)) {
+                    out += wordStart ? ch.toLocaleUpperCase('es') : ch.toLocaleLowerCase('es');
+                    wordStart = false;
+                } else {
+                    out += ch;
+                    wordStart = !/\p{N}/u.test(ch);
+                }
+            }
+            if (state) state.wordStart = wordStart;
+            return out;
+        }
+        case 'sentence':
+        default: {
+            let sentenceStart = state ? state.sentenceStart : true;
+            let out = '';
+            for (const ch of text) {
+                if (/\p{L}/u.test(ch)) {
+                    out += sentenceStart ? ch.toLocaleUpperCase('es') : ch.toLocaleLowerCase('es');
+                    sentenceStart = false;
+                } else {
+                    out += ch;
+                    if (ch === '.' || ch === '!' || ch === '?' || ch === '\n') {
+                        sentenceStart = true;
+                    }
+                }
+            }
+            if (state) state.sentenceStart = sentenceStart;
+            return out;
+        }
+    }
+}
+
+window.veyraApplyTextCase = function (mode) {
+    if (!editor) return;
+    if (window.veyraRestoreSelection) window.veyraRestoreSelection();
+    const { state, view } = editor;
+    let from = state.selection.from;
+    let to = state.selection.to;
+    if (from === to && lastSelectionSnapshot) {
+        from = lastSelectionSnapshot.from;
+        to = lastSelectionSnapshot.to;
+    }
+    if (from === to) return;
+
+    const slices = [];
+    const caseState = { sentenceStart: true, wordStart: true };
+    state.doc.nodesBetween(from, to, (node, pos) => {
+        if (!node.isText || !node.text) return;
+        const sliceFrom = Math.max(from, pos);
+        const sliceTo = Math.min(to, pos + node.nodeSize);
+        if (sliceFrom >= sliceTo) return;
+        const raw = node.text.slice(sliceFrom - pos, sliceTo - pos);
+        slices.push({
+            from: sliceFrom,
+            to: sliceTo,
+            text: transformVeyraTextCase(raw, mode, caseState),
+        });
+    });
+
+    if (slices.length > 0) {
+        const tr = state.tr;
+        for (let i = slices.length - 1; i >= 0; i--) {
+            const s = slices[i];
+            tr.insertText(s.text, s.from, s.to);
+        }
+        view.dispatch(tr);
+        editor.chain().focus().setTextSelection({ from, to }).run();
+        lastSelectionSnapshot = { from, to };
+    }
+    notifyToolbarStateChanged();
+};
+
 window.veyraSetFontSize = function (fontSize) {
     if (!editor) return;
     if (window.veyraRestoreSelection) window.veyraRestoreSelection();
@@ -3948,7 +4070,7 @@ window.veyraSetNotePaperMode = function (mode) {
     window.veyraCurrentPaperMode = mode || 'auto';
     const root = document.documentElement;
     const isA4 = root && root.classList.contains('a4-page-mode');
-    const isLight = mode === 'light' && isA4;
+    const isLight = isA4 || mode === 'light';
     if (root) {
         if (isLight) {
             root.classList.add('sheet-light-mode');
@@ -4695,21 +4817,37 @@ function scheduleVeyraA4Pagination() {
     });
 }
 
+let veyraFormatTransitionTimer = null;
+let veyraFormatAnimEndTimer = null;
+let veyraFormatPillTimer = null;
+
+function showVeyraFormatPill(isA4) {
+    let pill = document.getElementById('veyra-format-pill');
+    if (!pill) {
+        pill = document.createElement('div');
+        pill.id = 'veyra-format-pill';
+        document.body.appendChild(pill);
+    }
+    const iconSvg = isA4
+        ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>'
+        : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z"/></svg>';
+    pill.innerHTML = `<span class="veyra-format-pill-icon">${iconSvg}</span><span>${isA4 ? 'Hoja A4' : 'Vista infinita'}</span>`;
+    pill.classList.remove('is-visible');
+    void pill.offsetWidth;
+    pill.classList.add('is-visible');
+    if (veyraFormatPillTimer) clearTimeout(veyraFormatPillTimer);
+    veyraFormatPillTimer = setTimeout(() => {
+        pill.classList.remove('is-visible');
+    }, 1150);
+}
+
 window.veyraSetPageFormat = function (format, fromRemoteOrInit) {
     const normalized = format === 'a4' ? 'a4' : 'infinite';
     const isA4 = normalized === 'a4';
     const root = document.documentElement;
-    if (root) {
-        const wasA4 = root.classList.contains('a4-page-mode');
-        if (wasA4 !== isA4 && !fromRemoteOrInit) {
-            root.classList.remove('veyra-animating-to-a4', 'veyra-animating-to-infinite');
-            void root.offsetWidth;
-            root.classList.add(isA4 ? 'veyra-animating-to-a4' : 'veyra-animating-to-infinite');
-            setTimeout(() => {
-                root.classList.remove('veyra-animating-to-a4', 'veyra-animating-to-infinite');
-            }, 450);
-        }
 
+    const applyFormatDOM = () => {
+        if (!root) return;
         if (isA4) {
             root.classList.add('a4-page-mode');
             if (document.body) document.body.classList.add('a4-page-mode');
@@ -4717,10 +4855,8 @@ window.veyraSetPageFormat = function (format, fromRemoteOrInit) {
             if (pm) pm.style.setProperty('min-height', `${A4_HEIGHT_PX}px`, 'important');
             const ed = document.getElementById('editor');
             if (ed) ed.style.setProperty('min-height', `${A4_HEIGHT_PX}px`, 'important');
-            if (window.veyraCurrentPaperMode === 'light') {
-                root.classList.add('sheet-light-mode');
-                if (document.body) document.body.classList.add('sheet-light-mode');
-            }
+            root.classList.add('sheet-light-mode');
+            if (document.body) document.body.classList.add('sheet-light-mode');
             if (!veyraA4Ro && typeof ResizeObserver !== 'undefined') {
                 if (ed) {
                     veyraA4Ro = new ResizeObserver(() => {
@@ -4733,8 +4869,13 @@ window.veyraSetPageFormat = function (format, fromRemoteOrInit) {
         } else {
             root.classList.remove('a4-page-mode');
             if (document.body) document.body.classList.remove('a4-page-mode');
-            root.classList.remove('sheet-light-mode');
-            if (document.body) document.body.classList.remove('sheet-light-mode');
+            if (window.veyraCurrentPaperMode === 'light') {
+                root.classList.add('sheet-light-mode');
+                if (document.body) document.body.classList.add('sheet-light-mode');
+            } else {
+                root.classList.remove('sheet-light-mode');
+                if (document.body) document.body.classList.remove('sheet-light-mode');
+            }
             const overlayEl = document.getElementById('veyra-a4-breaks-overlay');
             if (overlayEl) {
                 overlayEl.innerHTML = '';
@@ -4748,14 +4889,40 @@ window.veyraSetPageFormat = function (format, fromRemoteOrInit) {
         }
         applyVeyraA4Zoom();
         scheduleVeyraA4Pagination();
-    }
-    if (!fromRemoteOrInit && ydoc) {
-        try {
-            const metaMap = ydoc.getMap('meta');
-            if (metaMap.get('pageFormat') !== normalized) {
-                metaMap.set('pageFormat', normalized);
-            }
-        } catch (_) { }
+    };
+
+    if (root) {
+        const wasA4 = root.classList.contains('a4-page-mode');
+        if (veyraFormatTransitionTimer) {
+            clearTimeout(veyraFormatTransitionTimer);
+            veyraFormatTransitionTimer = null;
+        }
+        if (veyraFormatAnimEndTimer) {
+            clearTimeout(veyraFormatAnimEndTimer);
+            veyraFormatAnimEndTimer = null;
+        }
+
+        if (wasA4 !== isA4 && !fromRemoteOrInit) {
+            root.classList.remove('veyra-animating-to-a4', 'veyra-animating-to-infinite', 'veyra-transitioning-out');
+            void root.offsetWidth;
+            root.classList.add('veyra-transitioning-out');
+            showVeyraFormatPill(isA4);
+
+            veyraFormatTransitionTimer = setTimeout(() => {
+                veyraFormatTransitionTimer = null;
+                applyFormatDOM();
+                root.classList.remove('veyra-transitioning-out');
+                void root.offsetWidth;
+                root.classList.add(isA4 ? 'veyra-animating-to-a4' : 'veyra-animating-to-infinite');
+                veyraFormatAnimEndTimer = setTimeout(() => {
+                    root.classList.remove('veyra-animating-to-a4', 'veyra-animating-to-infinite');
+                    veyraFormatAnimEndTimer = null;
+                }, 480);
+            }, 145);
+        } else {
+            root.classList.remove('veyra-transitioning-out', 'veyra-animating-to-a4', 'veyra-animating-to-infinite');
+            applyFormatDOM();
+        }
     }
 };
 
@@ -4898,20 +5065,7 @@ try {
                 }
             }
 
-            // 2. Formato de página (A4 / Infinito)
-            if (!changedKeys || changedKeys.has('pageFormat')) {
-                const yFmt = veyraMetaMap.get('pageFormat');
-                if (yFmt === 'a4' || yFmt === 'infinite') {
-                    const isCurrentlyA4 = document.documentElement.classList.contains('a4-page-mode');
-                    const wantsA4 = yFmt === 'a4';
-                    if (isCurrentlyA4 !== wantsA4) {
-                        window.veyraSetPageFormat(yFmt, true);
-                        sendToNative({ type: 'PAGE_FORMAT_CHANGED', pageFormat: yFmt });
-                    }
-                }
-            }
-
-            // 3. Configuración de encabezado y pie A4
+            // 2. Configuración de encabezado y pie A4
             if (!changedKeys || changedKeys.has('a4HeaderFooterConfig')) {
                 const yHfRaw = veyraMetaMap.get('a4HeaderFooterConfig');
                 let parsedHf = null;

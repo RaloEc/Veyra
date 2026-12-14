@@ -90,6 +90,34 @@ function formatOffsetLabel(mins: number): string {
     return `${Math.round(mins / 1440)} días antes`;
 }
 
+const DESCRIPTION_URL_REGEX = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi;
+
+function renderDescriptionWithLinks(text: string, accentColor: string): React.ReactNode {
+    const parts = text.split(DESCRIPTION_URL_REGEX);
+    return parts.map((part, idx) => {
+        if (!part) return null;
+        if (/^(https?:\/\/|www\.)/i.test(part)) {
+            const cleaned = part.replace(/[.,;:!?)]+$/, '');
+            const trailing = part.slice(cleaned.length);
+            const href = cleaned.startsWith('www.') ? `https://${cleaned}` : cleaned;
+            return (
+                <React.Fragment key={idx}>
+                    <Text
+                        onPress={() => {
+                            Linking.openURL(href).catch(() => { });
+                        }}
+                        style={{ color: accentColor, textDecorationLine: 'underline' }}
+                    >
+                        {cleaned}
+                    </Text>
+                    {trailing}
+                </React.Fragment>
+            );
+        }
+        return <React.Fragment key={idx}>{part}</React.Fragment>;
+    });
+}
+
 export default function EventDetailScreen() {
     const { id, occurrenceDate: occurrenceDateParam } = useLocalSearchParams<{
         id: string;
@@ -545,6 +573,31 @@ export default function EventDetailScreen() {
         }
     };
 
+    const isLocationWebLink = useMemo(() => {
+        if (!event?.location) return false;
+        const loc = event.location.trim();
+        return /^https?:\/\//i.test(loc) || /^(www\.|zoom\.us|meet\.google\.com|teams\.microsoft\.com)/i.test(loc);
+    }, [event?.location]);
+
+    const handleOpenLocation = useCallback(() => {
+        if (!event?.location) return;
+        const loc = event.location.trim();
+        if (/^https?:\/\//i.test(loc)) {
+            Linking.openURL(loc).catch(() => {
+                toast.error('No se pudo abrir el enlace');
+            });
+        } else if (/^(www\.|zoom\.us|meet\.google\.com|teams\.microsoft\.com)/i.test(loc)) {
+            Linking.openURL(`https://${loc}`).catch(() => {
+                toast.error('No se pudo abrir el enlace');
+            });
+        } else {
+            const query = encodeURIComponent(loc);
+            Linking.openURL(`https://maps.google.com/?q=${query}`).catch(() => {
+                toast.error('No se pudo abrir el mapa');
+            });
+        }
+    }, [event?.location]);
+
     if (isLoadingFallback) {
         return (
             <View style={[styles.screen, { backgroundColor: screenBgColor, justifyContent: 'center', alignItems: 'center' }]}>
@@ -582,31 +635,6 @@ export default function EventDetailScreen() {
     const timeRangeStr = isAllDay
         ? 'Todo el día'
         : `${format(startDate, 'HH:mm')} – ${format(endDate, 'HH:mm')}`;
-
-    const isLocationWebLink = useMemo(() => {
-        if (!event?.location) return false;
-        const loc = event.location.trim();
-        return /^https?:\/\//i.test(loc) || /^(www\.|zoom\.us|meet\.google\.com|teams\.microsoft\.com)/i.test(loc);
-    }, [event?.location]);
-
-    const handleOpenLocation = useCallback(() => {
-        if (!event?.location) return;
-        const loc = event.location.trim();
-        if (/^https?:\/\//i.test(loc)) {
-            Linking.openURL(loc).catch(() => {
-                toast.error('No se pudo abrir el enlace');
-            });
-        } else if (/^(www\.|zoom\.us|meet\.google\.com|teams\.microsoft\.com)/i.test(loc)) {
-            Linking.openURL(`https://${loc}`).catch(() => {
-                toast.error('No se pudo abrir el enlace');
-            });
-        } else {
-            const query = encodeURIComponent(loc);
-            Linking.openURL(`https://maps.google.com/?q=${query}`).catch(() => {
-                toast.error('No se pudo abrir el mapa');
-            });
-        }
-    }, [event?.location]);
 
     return (
         <View style={[styles.screen, { backgroundColor: screenBgColor }]}>
@@ -786,7 +814,7 @@ export default function EventDetailScreen() {
                         {Boolean(event.description && event.description.trim()) && (
                             <View style={[styles.compactDescriptionBox, { borderLeftColor: eventColor }]}>
                                 <Text style={[styles.compactDescriptionText, { color: colors.textSecondary }]} numberOfLines={3}>
-                                    {event.description}
+                                    {renderDescriptionWithLinks(event.description || '', accent.primary)}
                                 </Text>
                             </View>
                         )}

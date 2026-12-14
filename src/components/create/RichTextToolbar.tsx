@@ -64,7 +64,18 @@ interface RichTextToolbarProps {
     onApplyFontToSelection?: (fontName: string) => void;
 }
 
-type SubMenuType = 'main' | 'insert' | 'headings' | 'lists' | 'align' | 'color' | 'fonts' | 'fontSize' | 'table';
+type SubMenuType = 'main' | 'insert' | 'headings' | 'lists' | 'align' | 'color' | 'fonts' | 'fontSize' | 'textCase' | 'table';
+
+const TEXT_CASE_OPTIONS: Array<{
+    mode: 'sentence' | 'lower' | 'upper' | 'title' | 'toggle';
+    label: string;
+}> = [
+    { mode: 'sentence', label: 'Tipo oración.' },
+    { mode: 'lower', label: 'minúscula' },
+    { mode: 'upper', label: 'MAYÚSCULAS' },
+    { mode: 'title', label: 'Cada Palabra' },
+    { mode: 'toggle', label: 'aLTERNAR' },
+];
 
 // Tamaños de fuente disponibles en móvil
 const MOBILE_FONT_SIZES = [
@@ -1110,6 +1121,49 @@ export function RichTextToolbar({
                 </View>
             )}
 
+            {/* SUBMENÚ: CAMBIAR MAYÚSCULAS Y MINÚSCULAS (Aa) */}
+            {activeSubMenu === 'textCase' && (
+                <View style={styles.submenuContainer}>
+                    {renderBackButton()}
+                    <ScrollView
+                        horizontal
+                        keyboardShouldPersistTaps="always"
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.submenuScroll}
+                    >
+                        {TEXT_CASE_OPTIONS.map((opt) => (
+                            <TouchableOpacity
+                                key={opt.mode}
+                                activeOpacity={0.65}
+                                delayPressIn={0}
+                                hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                                onPress={() => {
+                                    if (!editorRef.current) return;
+                                    lastActionTimestamp.current = Date.now();
+                                    if (editorRef.current.applyTextCase) {
+                                        editorRef.current.applyTextCase(opt.mode);
+                                    } else {
+                                        editorRef.current.sendAction?.('applyTextCase', 'result', opt.mode);
+                                    }
+                                    setActiveSubMenu('main');
+                                }}
+                                style={[
+                                    styles.fontChip,
+                                    {
+                                        backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)',
+                                        borderColor: colors.borderSubtle,
+                                    },
+                                ]}
+                            >
+                                <Text style={[styles.fontChipText, { color: colors.textPrimary, fontWeight: '500' }]}>
+                                    {opt.label}
+                                </Text>
+                            </TouchableOpacity>
+                        ))}
+                    </ScrollView>
+                </View>
+            )}
+
             {/* SUBMENÚ: TAMAÑO DE TEXTO (Aumentar, Disminuir y Chips de tamaño) */}
             {activeSubMenu === 'fontSize' && (
                 <View style={styles.submenuContainer}>
@@ -1664,6 +1718,17 @@ export function RichTextToolbar({
                         {isFontActive && (
                             <View style={[styles.activeDot, { backgroundColor: accent.primary }]} />
                         )}
+                    </TouchableOpacity>
+
+                    {/* 9b. Cambiar mayúsculas / minúsculas (Aa) */}
+                    <TouchableOpacity
+                        style={styles.toolBtn}
+                        activeOpacity={0.6}
+                        delayPressIn={0}
+                        hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                        onPress={() => setActiveSubMenu('textCase')}
+                    >
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: colors.textPrimary }}>Aa</Text>
                     </TouchableOpacity>
 
                     {/* 10. Tamaño de texto (Abre submenú de tamaño) */}

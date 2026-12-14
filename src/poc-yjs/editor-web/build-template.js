@@ -26,7 +26,7 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
     const activePageId = options.activePageId || null;
     const pageFormat = options.pageFormat || 'infinite';
     const notePaperMode = options.notePaperMode || 'auto';
-    const isPaperLight = isDark && notePaperMode === 'light' && pageFormat === 'a4';
+    const isPaperLight = pageFormat === 'a4' || (isDark && notePaperMode === 'light');
     const useDarkInk = !isDark || isPaperLight;
     const initialThemeClass = isAmoled ? 'dark amoled' : (isDark ? 'dark' : 'light');
     const initialBgColor = isAmoled ? '#000000' : (isDark ? '#121212' : '#FFFFFF');
@@ -189,39 +189,109 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
         }
 
         /* TRANSICIONES Y ANIMACIONES FANCY ENTRE FORMATO A4 E INFINITO */
+        html, body {
+            transition: background-color 420ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        #editor {
+            will-change: transform, opacity, filter;
+        }
+
+        html.veyra-transitioning-out #editor {
+            opacity: 0;
+            transform: scale(0.965) translateY(8px);
+            filter: blur(4px);
+            transform-origin: top center;
+            transition:
+                opacity 140ms cubic-bezier(0.4, 0, 1, 1),
+                transform 140ms cubic-bezier(0.4, 0, 1, 1),
+                filter 140ms cubic-bezier(0.4, 0, 1, 1);
+        }
+
         @keyframes veyraA4Entrance {
             0% {
-                opacity: 0.55;
-                transform: scale(0.96) translateY(14px);
+                opacity: 0;
+                transform: scale(0.94) translateY(20px);
+                filter: blur(4px);
             }
-            60% {
-                transform: scale(1.008) translateY(-2px);
+            65% {
+                opacity: 1;
+                transform: scale(1.006) translateY(-2px);
+                filter: blur(0px);
             }
             100% {
                 opacity: 1;
                 transform: scale(1) translateY(0);
+                filter: blur(0px);
             }
         }
 
         @keyframes veyraInfiniteEntrance {
             0% {
-                opacity: 0.6;
-                transform: scale(1.025) translateY(-8px);
+                opacity: 0;
+                transform: scale(1.035) translateY(-10px);
+                filter: blur(4px);
             }
             100% {
                 opacity: 1;
                 transform: scale(1) translateY(0);
+                filter: blur(0px);
             }
         }
 
         html.veyra-animating-to-a4 #editor {
-            animation: veyraA4Entrance 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+            animation: veyraA4Entrance 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
             transform-origin: top center;
         }
 
         html.veyra-animating-to-infinite #editor {
-            animation: veyraInfiniteEntrance 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+            animation: veyraInfiniteEntrance 0.40s cubic-bezier(0.22, 1, 0.36, 1) both;
             transform-origin: top center;
+        }
+
+        /* Pill flotante al cambiar entre A4 e Infinito */
+        #veyra-format-pill {
+            position: fixed;
+            top: 14px;
+            left: 50%;
+            transform: translate(-50%, -18px) scale(0.92);
+            opacity: 0;
+            pointer-events: none;
+            z-index: 99999;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 7px 14px;
+            border-radius: 9999px;
+            font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
+            font-size: 12.5px;
+            font-weight: 600;
+            letter-spacing: 0.01em;
+            color: #F4F4F5;
+            background: rgba(24, 24, 28, 0.84);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            transition:
+                opacity 260ms cubic-bezier(0.22, 1, 0.36, 1),
+                transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        #veyra-format-pill.is-visible {
+            opacity: 1;
+            transform: translate(-50%, 0) scale(1);
+        }
+        #veyra-format-pill .veyra-format-pill-icon {
+            display: inline-flex;
+            align-items: center;
+            color: var(--accent-color);
+        }
+        html.light #veyra-format-pill,
+        body.light #veyra-format-pill {
+            color: #18181B;
+            background: rgba(255, 255, 255, 0.9);
+            border-color: rgba(15, 23, 42, 0.1);
+            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
         }
 
         /* FORMATO HOJA A4 CON SEPARACION VISUAL - DIMENSIONES REALES A4 (210mm x 297mm = 793.7008px x 1122.5197px) */
@@ -329,13 +399,13 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
             box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6) !important;
         }
 
-        /* Modo Papel Claro en la Hoja (Interfaz oscura con Hoja blanca en A4) - Idéntico a Veyra WEB */
-        html.dark.sheet-light-mode.a4-page-mode,
-        html.amoled.sheet-light-mode.a4-page-mode,
-        html.dark.sheet-light-mode.a4-page-mode body,
-        html.amoled.sheet-light-mode.a4-page-mode body,
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror,
-        html.amoled.sheet-light-mode.a4-page-mode .ProseMirror {
+        /* Modo Papel Claro en la Hoja (A4 siempre blanco; Infinita blanco si sheet-light-mode está activo) */
+        html.dark.sheet-light-mode,
+        html.amoled.sheet-light-mode,
+        html.dark.sheet-light-mode body,
+        html.amoled.sheet-light-mode body,
+        html.dark.sheet-light-mode .ProseMirror,
+        html.amoled.sheet-light-mode .ProseMirror {
             --text-color: #18181B !important;
             --text-bold: #000000 !important;
             --text-italic: #18181B !important;
@@ -343,6 +413,14 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
             --heading-2: #18181B !important;
             --placeholder: #A1A1AA !important;
             --text-secondary: #71717A !important;
+        }
+
+        html.dark.sheet-light-mode:not(.a4-page-mode),
+        html.amoled.sheet-light-mode:not(.a4-page-mode),
+        html.dark.sheet-light-mode:not(.a4-page-mode) body,
+        html.amoled.sheet-light-mode:not(.a4-page-mode) body {
+            background-color: #FFFFFF !important;
+            color: #18181B !important;
         }
 
         html.dark.sheet-light-mode.a4-page-mode .ProseMirror,
@@ -353,25 +431,36 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
             box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45) !important;
         }
 
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror,
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror p,
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror h1,
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror h2,
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror h3,
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror h4,
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror h5,
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror h6,
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror li,
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror td,
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror th,
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror strong,
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror b,
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror em,
-        html.dark.sheet-light-mode.a4-page-mode .ProseMirror i,
-        html.amoled.sheet-light-mode.a4-page-mode .ProseMirror strong,
-        html.amoled.sheet-light-mode.a4-page-mode .ProseMirror b,
-        html.amoled.sheet-light-mode.a4-page-mode .ProseMirror em,
-        html.amoled.sheet-light-mode.a4-page-mode .ProseMirror i {
+        html.dark.sheet-light-mode .ProseMirror,
+        html.dark.sheet-light-mode .ProseMirror p,
+        html.dark.sheet-light-mode .ProseMirror h1,
+        html.dark.sheet-light-mode .ProseMirror h2,
+        html.dark.sheet-light-mode .ProseMirror h3,
+        html.dark.sheet-light-mode .ProseMirror h4,
+        html.dark.sheet-light-mode .ProseMirror h5,
+        html.dark.sheet-light-mode .ProseMirror h6,
+        html.dark.sheet-light-mode .ProseMirror li,
+        html.dark.sheet-light-mode .ProseMirror td,
+        html.dark.sheet-light-mode .ProseMirror th,
+        html.dark.sheet-light-mode .ProseMirror strong,
+        html.dark.sheet-light-mode .ProseMirror b,
+        html.dark.sheet-light-mode .ProseMirror em,
+        html.dark.sheet-light-mode .ProseMirror i,
+        html.amoled.sheet-light-mode .ProseMirror,
+        html.amoled.sheet-light-mode .ProseMirror p,
+        html.amoled.sheet-light-mode .ProseMirror h1,
+        html.amoled.sheet-light-mode .ProseMirror h2,
+        html.amoled.sheet-light-mode .ProseMirror h3,
+        html.amoled.sheet-light-mode .ProseMirror h4,
+        html.amoled.sheet-light-mode .ProseMirror h5,
+        html.amoled.sheet-light-mode .ProseMirror h6,
+        html.amoled.sheet-light-mode .ProseMirror li,
+        html.amoled.sheet-light-mode .ProseMirror td,
+        html.amoled.sheet-light-mode .ProseMirror th,
+        html.amoled.sheet-light-mode .ProseMirror strong,
+        html.amoled.sheet-light-mode .ProseMirror b,
+        html.amoled.sheet-light-mode .ProseMirror em,
+        html.amoled.sheet-light-mode .ProseMirror i {
             color: #18181B !important;
         }
 
@@ -776,16 +865,6 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
         }
         .ProseMirror ol li > p {
             margin: 0 !important;
-        }
-        .ProseMirror ul[data-type="taskList"] {
-            list-style: none;
-            padding: 0;
-            margin: 0.8rem 0;
-        }
-        .ProseMirror ul[data-type="taskList"] li {
-            display: flex;
-            align-items: flex-start;
-            margin-bottom: 0.5rem;
         }
 
         /* ─── Nodo Inline Asistente IA Minimalista Flat ─── */
@@ -1342,10 +1421,46 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
             text-align: right !important;
             white-space: nowrap;
         }
-        .veyra-table .veyra-formula-editing-cell,
+        .veyra-table .veyra-formula-editing-cell {
+            position: relative;
+            z-index: 20;
+            background-color: #FFFFFF !important;
+            box-shadow: inset 0 0 0 2px var(--accent-primary, #2DD4BF), 0 6px 18px rgba(0, 0, 0, 0.18) !important;
+            white-space: normal !important;
+            word-break: break-word;
+            overflow-wrap: anywhere;
+            text-align: left !important;
+        }
+        html.dark .veyra-table .veyra-formula-editing-cell {
+            background-color: #181A1F !important;
+            box-shadow: inset 0 0 0 2px var(--accent-primary, #2DD4BF), 0 8px 24px rgba(0, 0, 0, 0.5) !important;
+        }
+        html.sheet-light-mode .veyra-table .veyra-formula-editing-cell {
+            background-color: #FFFFFF !important;
+        }
+        .veyra-table .veyra-formula-editing-cell::before {
+            display: none !important;
+        }
         .veyra-table .veyra-ro-cell-selected {
             box-shadow: inset 0 0 0 2px var(--accent-primary, #2DD4BF) !important;
             background-color: rgba(45, 212, 191, 0.12) !important;
+        }
+
+        .ProseMirror hr {
+            border: none;
+            border-top: 1.5px solid #CBD5E1;
+            margin: 1.25rem 0;
+            height: 0;
+        }
+        html.dark .ProseMirror hr {
+            border-top-color: rgba(255, 255, 255, 0.22);
+        }
+        html.light .ProseMirror hr,
+        html.sheet-light-mode .ProseMirror hr {
+            border-top-color: #CBD5E1;
+        }
+        .ProseMirror hr.ProseMirror-selectednode {
+            border-top-color: var(--accent-primary, #2DD4BF);
         }
         .veyra-table .veyra-formula-ref-0,
         .veyra-table .veyra-formula-ref-color-0 {
@@ -2265,7 +2380,145 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
             cursor: text;
         }
 
-        /* ─── Herramienta de Checklist / TaskList (Estilo Premium Veyra) ─── */
+        /* ─── Herramienta de Checklist / TaskList (Congruente con Veyra WEB) ─── */
+        .veyra-task-list-wrapper {
+            margin: 12px 0;
+        }
+        .veyra-task-list-wrapper:not(.is-nested) {
+            padding: 10px 11px 11px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            background-color: rgba(255, 255, 255, 0.025);
+            transition: border-color 150ms ease, background-color 150ms ease;
+        }
+        .veyra-task-list-wrapper:not(.is-nested):focus-within {
+            border-color: rgba(255, 255, 255, 0.16);
+        }
+        .veyra-task-list-wrapper.is-nested {
+            margin: 6px 0 2px 0;
+            padding-left: 11px;
+            border-left: 1.5px solid rgba(255, 255, 255, 0.12);
+        }
+        .veyra-task-list-header {
+            display: flex;
+            align-items: center;
+            min-height: 24px;
+            margin-bottom: 6px;
+        }
+        .veyra-task-list-title-row {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            width: 100%;
+            padding-bottom: 7px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+        }
+        .veyra-task-list-collapse-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 24px;
+            border-radius: 6px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            cursor: pointer;
+            flex-shrink: 0;
+            padding: 0;
+            transition: color 150ms ease, background-color 150ms ease;
+        }
+        .veyra-task-list-collapse-btn svg {
+            transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .veyra-task-list-collapse-btn.is-open svg {
+            transform: rotate(90deg);
+        }
+        .veyra-task-list-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--accent-color);
+            flex-shrink: 0;
+        }
+        .veyra-task-list-title-input {
+            flex: 1;
+            min-width: 0;
+            background: transparent;
+            border: none;
+            outline: none;
+            font-size: 15px;
+            font-weight: 600;
+            color: var(--text-color);
+            padding: 2px 0;
+            font-family: inherit;
+        }
+        .veyra-task-list-title-input::placeholder {
+            color: var(--placeholder);
+            font-weight: 500;
+        }
+        .veyra-task-list-counter {
+            font-size: 11px;
+            font-weight: 600;
+            padding: 2px 8px;
+            border-radius: 9999px;
+            background-color: rgba(255, 255, 255, 0.07);
+            color: var(--text-secondary);
+            flex-shrink: 0;
+        }
+        .veyra-task-list-counter.is-complete {
+            background-color: rgba(45, 212, 191, 0.16);
+            color: var(--accent-color);
+        }
+        .veyra-task-list-clear-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 24px;
+            padding: 0;
+            border-radius: 6px;
+            color: var(--text-secondary);
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            flex-shrink: 0;
+            opacity: 0.7;
+            transition: opacity 150ms ease, color 150ms ease, background-color 150ms ease;
+        }
+        .veyra-task-list-clear-btn:active {
+            color: #f87171;
+            background-color: rgba(248, 113, 113, 0.14);
+        }
+        .veyra-task-list-body-collapse {
+            display: grid;
+            grid-template-rows: 1fr;
+            opacity: 1;
+            transition:
+                grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
+                opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .veyra-task-list-body-collapse-inner {
+            min-height: 0;
+            overflow: hidden;
+        }
+        .veyra-task-list-wrapper.is-list-collapsed .veyra-task-list-body-collapse {
+            grid-template-rows: 0fr;
+            opacity: 0;
+            pointer-events: none;
+        }
+        .veyra-task-list-wrapper.is-list-collapsed .veyra-task-list-header {
+            margin-bottom: 0 !important;
+        }
+        .veyra-task-list-wrapper.is-list-collapsed .veyra-task-list-title-row {
+            border-bottom-width: 0 !important;
+            border-bottom-color: transparent !important;
+            padding-bottom: 3px !important;
+        }
+        .veyra-task-list-wrapper.is-list-collapsed .veyra-task-list-empty-pending,
+        .veyra-task-list-wrapper.is-list-collapsed .veyra-task-list-completed-section {
+            display: none !important;
+        }
         .ProseMirror ul[data-type="taskList"] input[type="checkbox"],
         .ProseMirror ul[data-type="task-list"] input[type="checkbox"] {
             display: none !important;
@@ -2275,40 +2528,132 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
         }
         .ProseMirror ul[data-type="taskList"],
         .ProseMirror ul[data-type="task-list"] {
-            list-style: none;
-            padding: 0;
-            margin: 0 0 12px 0;
+            list-style: none !important;
+            padding-left: 0 !important;
+            margin: 0 !important;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .ProseMirror .veyra-task-list-wrapper.is-nested ul[data-type="taskList"] {
+            gap: 3px;
         }
         .ProseMirror ul[data-type="taskList"] li,
         .ProseMirror ul[data-type="task-list"] li {
-            display: flex;
+            list-style: none !important;
+            display: flex !important;
             align-items: flex-start;
-            margin-bottom: 8px;
+            gap: 8px;
+            margin: 0 !important;
+            padding: 6px 6px !important;
+            border-radius: 8px;
+            border: 1px solid transparent;
+            background-color: transparent;
+            transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+        }
+        .ProseMirror .veyra-task-list-wrapper.is-nested ul[data-type="taskList"] li {
+            padding: 4px 5px !important;
+            gap: 6px;
+        }
+        .ProseMirror ul[data-type="taskList"] li .veyra-task-drag-handle {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 26px;
+            margin-left: -4px;
+            margin-right: -2px;
+            flex-shrink: 0;
+            color: var(--text-secondary);
+            opacity: 0.55;
+            border-radius: 5px;
+            user-select: none;
+            touch-action: none;
+            -webkit-user-select: none;
+        }
+        .ProseMirror[contenteditable="false"] ul[data-type="taskList"] li .veyra-task-drag-handle {
+            display: none;
+        }
+        .ProseMirror ul[data-type="taskList"] li > .veyra-task-collapse-btn {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            width: 20px;
+            height: 20px;
+            margin-top: 2px;
+            border-radius: 5px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            flex-shrink: 0;
+            padding: 0;
+            transition: transform 150ms ease, color 150ms ease;
+        }
+        .ProseMirror ul[data-type="taskList"] li[data-has-children="true"] > .veyra-task-collapse-btn {
+            display: inline-flex;
+        }
+        .ProseMirror ul[data-type="taskList"] li[data-collapsed="true"] > .veyra-task-collapse-btn svg {
+            transform: rotate(-90deg);
+        }
+        .ProseMirror ul[data-type="taskList"] li[data-collapsed="true"] .veyra-task-list-wrapper.is-nested,
+        .ProseMirror ul[data-type="taskList"] li[data-collapsed="true"] > div > ul[data-type="taskList"],
+        .ProseMirror ul[data-type="taskList"] li[data-collapsed="true"] > div > ul,
+        .ProseMirror ul[data-type="taskList"] li[data-collapsed="true"] > div > ol {
+            display: none !important;
+        }
+        .ProseMirror ul[data-type="taskList"] li > .veyra-task-delete-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 22px;
+            height: 22px;
+            margin-left: auto;
+            margin-top: 1px;
+            border-radius: 5px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            opacity: 0.45;
+            flex-shrink: 0;
+            padding: 0;
+            transition: opacity 150ms ease, color 150ms ease, background-color 150ms ease;
+        }
+        .ProseMirror ul[data-type="taskList"] li > .veyra-task-delete-btn:active {
+            opacity: 1;
+            color: #ef4444;
+            background-color: rgba(239, 68, 68, 0.14);
+        }
+        .ProseMirror[contenteditable="false"] ul[data-type="taskList"] li > .veyra-task-delete-btn {
+            display: none;
         }
         .ProseMirror ul[data-type="taskList"] li > label,
         .ProseMirror ul[data-type="task-list"] li > label {
             flex: 0 0 auto;
-            padding: 4px 10px 6px 0;
-            margin-top: 2px;
+            padding: 2px 2px 2px 0;
+            margin: 0;
             user-select: none;
             cursor: pointer;
             display: flex;
             align-items: center;
             justify-content: center;
+            height: 24px;
             -webkit-tap-highlight-color: transparent;
         }
         .ProseMirror ul[data-type="taskList"] li > label > span,
         .ProseMirror ul[data-type="task-list"] li > label > span {
-            width: 20px;
-            height: 20px;
-            border: 2px solid var(--text-secondary);
-            border-radius: 6px; /* Squircle */
+            width: 19px;
+            height: 19px;
+            border: 1.5px solid rgba(255, 255, 255, 0.3);
+            border-radius: 5px;
             display: inline-block;
             position: relative;
             box-sizing: border-box;
-            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            transition: background-color 160ms ease, border-color 160ms ease, transform 120ms ease;
             cursor: pointer;
-            background-color: transparent;
+            background-color: rgba(255, 255, 255, 0.03);
+        }
+        .ProseMirror ul[data-type="taskList"] li > label:active > span {
+            transform: scale(0.92);
         }
         .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > label > span,
         .ProseMirror ul[data-type="task-list"] li[data-checked="true"] > label > span {
@@ -2321,8 +2666,8 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
             position: absolute;
             left: 5px;
             top: 2px;
-            width: 6px;
-            height: 10px;
+            width: 5px;
+            height: 9px;
             border: solid white;
             border-width: 0 2px 2px 0;
             transform: rotate(45deg);
@@ -2333,15 +2678,279 @@ export function getTiptapHtml(options: { isDark?: boolean; isAmoled?: boolean; a
             flex: 1 1 auto;
             min-width: 0;
         }
-        .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div,
-        .ProseMirror ul[data-type="task-list"] li[data-checked="true"] > div {
-            text-decoration: line-through;
-            opacity: 0.5;
-            transition: all 0.2s ease;
+        .ProseMirror ul[data-type="taskList"] li > div > p {
+            margin: 0 !important;
+            line-height: 1.5;
         }
-        .ProseMirror ul[data-type="taskList"] li > div > p:last-child,
-        .ProseMirror ul[data-type="task-list"] li > div > p:last-child {
-            margin-bottom: 0;
+        .ProseMirror ul[data-type="taskList"] li > div > p + p {
+            margin-top: 4px !important;
+        }
+        .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div > p {
+            text-decoration: line-through;
+            color: var(--text-secondary);
+            opacity: 0.65;
+        }
+        /* Ocultar tareas completadas en la lista principal de nivel superior */
+        .ProseMirror .veyra-task-list-wrapper:not(.is-nested) > .veyra-task-list-body-collapse > .veyra-task-list-body-collapse-inner > ul[data-type="taskList"] > li[data-checked="true"] {
+            display: none !important;
+        }
+        .veyra-task-list-wrapper.all-tasks-completed > .veyra-task-list-body-collapse {
+            display: none;
+        }
+        .veyra-task-list-empty-pending {
+            margin-bottom: 4px;
+        }
+        .veyra-task-list-add-pending-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 10px;
+            border-radius: 7px;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            background: transparent;
+            border: 1px dashed rgba(255, 255, 255, 0.16);
+            cursor: pointer;
+            font-family: inherit;
+        }
+        .veyra-task-list-completed-section {
+            margin-top: 6px;
+            padding-top: 6px;
+            border-top: 1px solid rgba(255, 255, 255, 0.07);
+        }
+        .veyra-task-list-wrapper.all-tasks-completed .veyra-task-list-completed-section {
+            margin-top: 2px;
+            padding-top: 4px;
+            border-top: none;
+        }
+        .veyra-task-list-completed-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 8px;
+            border-radius: 6px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            user-select: none;
+            font-family: inherit;
+        }
+        .veyra-task-list-completed-chevron {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+            flex-shrink: 0;
+        }
+        .veyra-task-list-completed-chevron.is-open {
+            transform: rotate(90deg);
+        }
+        .veyra-task-list-completed-count {
+            font-size: 11px;
+            font-weight: 600;
+            padding: 1px 7px;
+            border-radius: 9999px;
+            background-color: rgba(255, 255, 255, 0.07);
+            color: var(--text-secondary);
+        }
+        .veyra-task-list-completed-collapse {
+            display: grid;
+            grid-template-rows: 0fr;
+            opacity: 0;
+            transform: translateY(-4px);
+            pointer-events: none;
+            transition:
+                grid-template-rows 250ms cubic-bezier(0.22, 1, 0.36, 1),
+                opacity 200ms ease,
+                transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .veyra-task-list-completed-collapse.is-open {
+            grid-template-rows: 1fr;
+            opacity: 1;
+            transform: translateY(0);
+            pointer-events: auto;
+        }
+        .veyra-task-list-completed-collapse-inner {
+            overflow: hidden;
+            min-height: 0;
+        }
+        .veyra-task-list-completed-list {
+            margin: 4px 0 0 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .veyra-task-list-completed-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 9px;
+            padding: 5px 8px;
+            border-radius: 8px;
+        }
+        .veyra-task-list-completed-checkbox {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 17px;
+            height: 17px;
+            margin-top: 3px;
+            flex-shrink: 0;
+            border-radius: 4px;
+            border: 1.5px solid var(--accent-color);
+            background-color: var(--accent-color);
+            color: #ffffff;
+            cursor: pointer;
+            padding: 0;
+            transition: opacity 150ms ease, transform 120ms ease;
+        }
+        .veyra-task-list-completed-checkbox:active:not(:disabled) {
+            transform: scale(0.92);
+        }
+        .veyra-task-list-completed-body {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+        }
+        .veyra-task-list-completed-text {
+            min-width: 0;
+            font-size: 14.5px;
+            line-height: 1.45;
+            text-decoration: line-through;
+            color: var(--text-secondary);
+            opacity: 0.72;
+            white-space: normal;
+            word-break: break-word;
+            overflow-wrap: anywhere;
+        }
+        .veyra-task-list-completed-text.is-empty {
+            font-style: italic;
+            opacity: 0.52;
+        }
+        .veyra-task-list-completed-delete {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 22px;
+            height: 22px;
+            padding: 0;
+            border-radius: 5px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            opacity: 0.55;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .veyra-task-list-completed-delete:active {
+            opacity: 1;
+            color: #f87171;
+            background-color: rgba(248, 113, 113, 0.14);
+        }
+        /* Drag & drop ghost y drop line */
+        body.veyra-task-dragging-active {
+            user-select: none !important;
+            -webkit-user-select: none !important;
+            touch-action: none !important;
+            overflow: hidden !important;
+        }
+        .veyra-task-drag-ghost {
+            list-style: none !important;
+            display: flex !important;
+            align-items: flex-start;
+            gap: 8px;
+            padding: 6px 8px !important;
+            border-radius: 8px;
+            border: 1px solid var(--accent-color) !important;
+            background-color: rgba(24, 24, 28, 0.94) !important;
+            color: #F4F4F5;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+            opacity: 0.95;
+        }
+        .veyra-task-drag-ghost.is-light {
+            background-color: rgba(255, 255, 255, 0.96) !important;
+            color: #18181b;
+            box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+        }
+        .veyra-task-drag-ghost > label {
+            display: flex;
+            align-items: center;
+            height: 24px;
+            flex-shrink: 0;
+        }
+        .veyra-task-drag-ghost > div {
+            flex: 1;
+            min-width: 0;
+        }
+        .veyra-task-drag-ghost > div > p {
+            margin: 0 !important;
+            line-height: 1.5;
+        }
+        .ProseMirror ul[data-type="taskList"] li.is-dragging {
+            opacity: 0.38;
+        }
+        .veyra-task-drop-line {
+            position: fixed;
+            height: 2px;
+            background-color: var(--accent-color);
+            border-radius: 2px;
+            pointer-events: none;
+            z-index: 9998;
+        }
+        /* Modo Claro / Hoja Clara para TaskList */
+        :is(html.light, body.light, .sheet-light-mode) .veyra-task-list-wrapper:not(.is-nested) {
+            border-color: #cbd5e1;
+            background-color: #f8fafc;
+        }
+        :is(html.light, body.light, .sheet-light-mode) .veyra-task-list-wrapper:not(.is-nested):focus-within {
+            border-color: #94a3b8;
+        }
+        :is(html.light, body.light, .sheet-light-mode) .veyra-task-list-wrapper.is-nested {
+            border-left-color: #cbd5e1;
+        }
+        :is(html.light, body.light, .sheet-light-mode) .veyra-task-list-title-row {
+            border-bottom-color: #e2e8f0;
+        }
+        :is(html.light, body.light, .sheet-light-mode) .veyra-task-list-title-input {
+            color: #18181b;
+        }
+        :is(html.light, body.light, .sheet-light-mode) .veyra-task-list-title-input::placeholder {
+            color: #94a3b8;
+        }
+        :is(html.light, body.light, .sheet-light-mode) .veyra-task-list-counter,
+        :is(html.light, body.light, .sheet-light-mode) .veyra-task-list-completed-count {
+            background-color: #e2e8f0;
+            color: #334155;
+        }
+        :is(html.light, body.light, .sheet-light-mode) .veyra-task-list-counter.is-complete {
+            background-color: rgba(13, 148, 136, 0.14);
+            color: var(--accent-color);
+        }
+        :is(html.light, body.light, .sheet-light-mode) .ProseMirror ul[data-type="taskList"] li > label > span {
+            border-color: #94a3b8;
+            background-color: #ffffff;
+        }
+        :is(html.light, body.light, .sheet-light-mode) .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > label > span {
+            background-color: var(--accent-color);
+            border-color: var(--accent-color);
+        }
+        :is(html.light, body.light, .sheet-light-mode) .veyra-task-list-add-pending-btn {
+            color: #64748b;
+            border-color: #cbd5e1;
+        }
+        :is(html.light, body.light, .sheet-light-mode) .veyra-task-list-completed-section {
+            border-top-color: #e2e8f0;
+        }
+        :is(html.light, body.light, .sheet-light-mode) .veyra-task-list-completed-toggle {
+            color: #475569;
+        }
+        :is(html.light, body.light, .sheet-light-mode) .veyra-task-list-completed-text {
+            color: #64748b;
         }
         .ProseMirror p.is-editor-empty:first-child::before {
             color: var(--placeholder);

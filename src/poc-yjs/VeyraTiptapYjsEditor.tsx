@@ -34,6 +34,7 @@ export interface VeyraTiptapEditorRef {
     setHighlight: (color: string) => void;
     setFont: (fontFamily: string) => void;
     setFontSize: (fontSize: string) => void;
+    applyTextCase?: (mode: 'sentence' | 'lower' | 'upper' | 'title' | 'toggle') => void;
     increaseFontSize: () => void;
     decreaseFontSize: () => void;
     insertTable?: (rows?: number, cols?: number) => void;
@@ -517,6 +518,9 @@ export const VeyraTiptapYjsEditor = forwardRef<VeyraTiptapEditorRef, VeyraTiptap
             },
             setFontSize: (fontSize: string) => {
                 executeInWebView(`window.veyraSetFontSize && window.veyraSetFontSize(${JSON.stringify(fontSize)})`);
+            },
+            applyTextCase: (mode: 'sentence' | 'lower' | 'upper' | 'title' | 'toggle') => {
+                executeInWebView(`window.veyraApplyTextCase && window.veyraApplyTextCase(${JSON.stringify(mode)})`);
             },
             increaseFontSize: () => {
                 executeInWebView('window.veyraIncreaseFontSize && window.veyraIncreaseFontSize()');

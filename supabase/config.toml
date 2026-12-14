@@ -39,6 +39,17 @@ verify_jwt = true
 [functions.picker-token]
 verify_jwt = true
 
+[functions.polar-checkout]
+verify_jwt = true
+
+[functions.polar-portal]
+verify_jwt = true
+
+# Excepcion intencional: webhook server-to-server de Polar sin JWT de Supabase.
+# Mitigada por verificacion criptografica Standard Webhooks (POLAR_WEBHOOK_SECRET).
+[functions.polar-webhook]
+verify_jwt = false
+
 [functions.quota-reserve]
 verify_jwt = true
 

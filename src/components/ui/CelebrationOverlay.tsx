@@ -181,10 +181,9 @@ export function CelebrationOverlay() {
 
     useEffect(() => {
         const unsubscribe = subscribeCelebration((event) => {
-            const totalBursts = event.allTodayCompleted ? 10 : 5;
-            const intervalMs = event.allTodayCompleted ? 210 : 220;
-            // Match web ticks (88 / 95 frames @ ~60fps)
-            const durationMs = event.allTodayCompleted ? 1580 : 1460;
+            const totalBursts = event.allTodayCompleted ? 5 : 3;
+            const intervalMs = event.allTodayCompleted ? 240 : 250;
+            const durationMs = event.allTodayCompleted ? 1400 : 1250;
 
             let fired = 0;
 
@@ -193,9 +192,11 @@ export function CelebrationOverlay() {
                 fired += 1;
 
                 const progress = fired / totalBursts;
+                const baseCount = event.allTodayCompleted ? 18 : 14;
+                const minCount = event.allTodayCompleted ? 10 : 8;
                 const particleCount = Math.max(
-                    20,
-                    Math.round(42 * (1 - progress * 0.35))
+                    minCount,
+                    Math.round(baseCount * (1 - progress * 0.3))
                 );
 
                 const { width: w, height: h } = latestDimsRef.current;

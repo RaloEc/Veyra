@@ -947,12 +947,12 @@ export default function SettingsScreen() {
                                             </View>
                                             <View style={{ flex: 1 }}>
                                                 <Text style={[styles.rowTitleText, { color: colors.textPrimary }]}>
-                                                    {language === 'es' ? 'Papel en modo oscuro (A4)' : 'Paper in dark mode (A4)'}
+                                                    {language === 'es' ? 'Papel en modo oscuro (Vista infinita)' : 'Paper in dark mode (Infinite view)'}
                                                 </Text>
                                                 <Text style={[styles.rowDescText, { color: colors.textMuted }]}>
                                                     {(notePaperMode ?? 'auto') === 'light'
-                                                        ? (language === 'es' ? 'Lienzo blanco con interfaz oscura' : 'White sheet with dark interface')
-                                                        : (language === 'es' ? 'Lienzo oscuro sincronizado con el tema' : 'Dark sheet matching theme')}
+                                                        ? (language === 'es' ? 'Lienzo blanco en vista infinita (A4 siempre es blanco)' : 'White sheet in infinite view (A4 is always white)')
+                                                        : (language === 'es' ? 'Lienzo oscuro sincronizado con el tema (A4 siempre es blanco)' : 'Dark sheet matching theme (A4 is always white)')}
                                                 </Text>
                                             </View>
                                         </View>

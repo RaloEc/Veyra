@@ -21,6 +21,7 @@ import {
   formatBytesMiB,
   useSubscriptionStore,
 } from '../../store/useSubscriptionStore';
+import { PolarBillingService } from '../../services/polarBillingService';
 import { QuotaDetailModal, type QuotaDetailKind } from './QuotaDetailModal';
 
 interface TileMeterProps {
@@ -185,12 +186,14 @@ export const PlanUsageSection: React.FC = () => {
       ? null
       : (usage.templates.saved_count / Math.max(1, usage.templates.max_saved_templates)) * 100;
 
+  const isCanceling = isPremium && (status === 'canceled' || subscription.cancel_at_period_end);
+
   const statusLabel =
     status === 'trialing'
       ? 'Prueba gratuita activa'
       : status === 'past_due'
         ? 'Pago pendiente (gracia)'
-        : status === 'canceled' && isPremium
+        : isCanceling
           ? 'Cancelada (hasta fin de período)'
           : isPremium
             ? 'Suscripción activa'
@@ -280,7 +283,7 @@ export const PlanUsageSection: React.FC = () => {
             <View style={{ flex: 1, gap: 2 }}>
               <View style={styles.planTitleRow}>
                 <Text style={[styles.planTitle, { color: colors.textPrimary }]}>
-                  {isPremium ? 'Veyra Pro' : 'Veyra Free'}
+                  {isPremium ? 'Index Pro' : 'Index Free'}
                 </Text>
               </View>
               <Text style={[styles.planSub, { color: colors.textSecondary }]} numberOfLines={1}>
@@ -291,7 +294,7 @@ export const PlanUsageSection: React.FC = () => {
           </View>
 
           <View style={styles.planActionsRow}>
-            {!isPremium && (
+            {!isPremium ? (
               <TouchableOpacity
                 activeOpacity={0.75}
                 onPress={() => router.push('/upgrade' as any)}
@@ -300,7 +303,17 @@ export const PlanUsageSection: React.FC = () => {
                 <Sparkles size={12} color="#FFFFFF" />
                 <Text style={styles.upgradeBtnText}>Mejorar</Text>
               </TouchableOpacity>
-            )}
+            ) : subscription.provider === 'polar' ? (
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() => void PolarBillingService.openCustomerPortal()}
+                style={[styles.upgradeBtn, { backgroundColor: pillSurface }]}
+              >
+                <Text style={[styles.upgradeBtnText, { color: colors.textPrimary }]}>
+                  Administrar
+                </Text>
+              </TouchableOpacity>
+            ) : null}
 
             <TouchableOpacity
               onPress={() => void refresh()}

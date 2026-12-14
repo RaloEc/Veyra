@@ -201,14 +201,10 @@ export default function NoteDetailAndEditScreen() {
         }
     }, [isCreating, router]);
 
-    // Formato de página y encabezado/pie individual por nota (sincronizado con Web vía ydoc.getMap('meta') y JSON)
-    const [currentNotePageFormat, setCurrentNotePageFormat] = useState<'infinite' | 'a4'>(() => {
-        const parsed = parseNotePages(currentNote?.content);
-        if (parsed.pageFormat === 'a4' || parsed.pageFormat === 'infinite') {
-            return parsed.pageFormat;
-        }
-        return notePageFormat ?? 'infinite';
-    });
+    // Formato de página local por dispositivo/nota (independiente de otros dispositivos/colaboradores)
+    const [currentNotePageFormat, setCurrentNotePageFormat] = useState<'infinite' | 'a4'>(
+        () => notePageFormat ?? 'infinite'
+    );
     const [a4HeaderFooterConfig, setA4HeaderFooterConfig] = useState<A4HeaderFooterConfig>(() => {
         const parsed = parseNotePages(currentNote?.content);
         if (parsed.a4HeaderFooterConfig) {
@@ -261,8 +257,6 @@ export default function NoteDetailAndEditScreen() {
             if (!isMounted) return;
             if (storedFmt) {
                 setCurrentNotePageFormat(storedFmt);
-            } else if (parsed.pageFormat) {
-                setCurrentNotePageFormat(parsed.pageFormat);
             }
         });
         loadA4HeaderFooterConfigForNote(id).then(storedCfg => {

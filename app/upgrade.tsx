@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
     View,
     Text,
     ScrollView,
     StyleSheet,
+    Alert,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -31,6 +32,11 @@ import { VeyraButton } from '../src/components/ui/VeyraButton';
 import { VeyraDivider } from '../src/components/ui/VeyraDivider';
 import { useSubscriptionStore } from '../src/store/useSubscriptionStore';
 import { ProBadge } from '../src/components/subscription/ProBadge';
+import {
+    PolarBillingService,
+    isExternalPolarCheckoutAllowed,
+    type PolarPlanInterval,
+} from '../src/services/polarBillingService';
 
 export default function UpgradeScreen() {
     const { t } = useTranslation();
@@ -38,6 +44,35 @@ export default function UpgradeScreen() {
     const { colors, typography, accent, isDark } = useVeyraTheme();
     const insets = useSafeAreaInsets();
     const isPremium = useSubscriptionStore((s) => s.isPremium);
+    const subscription = useSubscriptionStore((s) => s.subscription);
+    const [loadingPlan, setLoadingPlan] = useState<PolarPlanInterval | 'portal' | null>(null);
+    const externalCheckoutAllowed = isExternalPolarCheckoutAllowed();
+
+    const handleSelectPlan = async (planId: PolarPlanInterval) => {
+        if (!externalCheckoutAllowed || loadingPlan) return;
+        setLoadingPlan(planId);
+        try {
+            await PolarBillingService.startCheckout(planId);
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : 'No se pudo iniciar el checkout.';
+            Alert.alert('Suscripción', msg);
+        } finally {
+            setLoadingPlan(null);
+        }
+    };
+
+    const handleOpenPortal = async () => {
+        if (loadingPlan) return;
+        setLoadingPlan('portal');
+        try {
+            await PolarBillingService.openCustomerPortal();
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : 'No se pudo abrir el portal.';
+            Alert.alert('Suscripción', msg);
+        } finally {
+            setLoadingPlan(null);
+        }
+    };
 
     const features = [
         {
@@ -84,6 +119,7 @@ export default function UpgradeScreen() {
 
     const plans = [
         {
+            id: 'monthly' as PolarPlanInterval,
             name: t('upgrade.plans.monthly'),
             price: '$4.99',
             period: t('upgrade.plans.period_month'),
@@ -91,6 +127,7 @@ export default function UpgradeScreen() {
             popular: false,
         },
         {
+            id: 'yearly' as PolarPlanInterval,
             name: t('upgrade.plans.yearly'),
             price: '$39.99',
             period: t('upgrade.plans.period_year'),
@@ -99,6 +136,7 @@ export default function UpgradeScreen() {
             savings: t('upgrade.plans.savings', { percent: 33 }),
         },
         {
+            id: null,
             name: t('upgrade.plans.lifetime'),
             price: '$149.99',
             period: t('upgrade.plans.period_lifetime'),
@@ -202,12 +240,36 @@ export default function UpgradeScreen() {
                                 </View>
                             </View>
 
-                            <VeyraButton
-                                variant="secondary"
-                                size="md"
-                                label={t('upgrade.coming_soon_btn')}
-                                disabled={true}
-                            />
+                            {isPremium && subscription.provider === 'polar' && plan.id ? (
+                                <VeyraButton
+                                    variant="secondary"
+                                    size="md"
+                                    label={loadingPlan === 'portal' ? 'Abriendo portal...' : 'Administrar suscripción'}
+                                    disabled={loadingPlan !== null}
+                                    onPress={handleOpenPortal}
+                                />
+                            ) : plan.id && externalCheckoutAllowed ? (
+                                <VeyraButton
+                                    variant={plan.popular ? 'primary' : 'secondary'}
+                                    size="md"
+                                    label={
+                                        loadingPlan === plan.id
+                                            ? 'Abriendo checkout...'
+                                            : isPremium
+                                                ? 'Plan Pro activo'
+                                                : 'Elegir plan'
+                                    }
+                                    disabled={isPremium || loadingPlan !== null}
+                                    onPress={() => handleSelectPlan(plan.id!)}
+                                />
+                            ) : (
+                                <VeyraButton
+                                    variant="secondary"
+                                    size="md"
+                                    label={t('upgrade.coming_soon_btn')}
+                                    disabled={true}
+                                />
+                            )}
                         </VeyraSurface>
                     ))}
                 </View>

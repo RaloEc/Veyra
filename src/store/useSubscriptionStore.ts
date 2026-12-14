@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { useStore } from './useStore';
+import { withDB } from '../db';
 import type { AccentTheme } from '../theme/accentColors';
 
 export type SubscriptionTier = 'free' | 'pro';
@@ -220,22 +222,84 @@ interface SubscriptionStoreState {
 }
 
 const CACHE_KEY_PREFIX = 'veyra_subscription_cache_';
+const SQLITE_META_PREFIX = 'subscription_entitlements_';
+export const OFFLINE_GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000; // 7 días de gracia offline máxima
 
 interface CachedEntitlementsPayload {
   entitlements: SubscriptionEntitlements;
   updatedAt: number;
+  validUntil: number | null;
+}
+
+export function computeKnownValidUntilMs(entitlements: SubscriptionEntitlements): number | null {
+  if (!entitlements.is_premium) return null;
+  const sub = entitlements.subscription;
+  const candidate =
+    sub.status === 'trialing'
+      ? sub.trial_ends_at
+      : sub.status === 'past_due'
+        ? sub.grace_period_ends_at
+        : sub.current_period_end;
+  if (!candidate) return null;
+  const parsed = Date.parse(candidate);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+export function evaluateOfflineEntitlements(
+  cached: CachedEntitlementsPayload,
+  nowMs = Date.now()
+): { entitlements: SubscriptionEntitlements; offlineExpired: boolean } {
+  const ageMs = nowMs - cached.updatedAt;
+  const graceExceeded = ageMs > OFFLINE_GRACE_PERIOD_MS;
+  const validityExceeded = cached.validUntil !== null && cached.validUntil <= nowMs;
+
+  if (cached.entitlements.is_premium && (graceExceeded || validityExceeded)) {
+    const free = buildDefaultEntitlements('free');
+    return {
+      entitlements: {
+        ...free,
+        subscription: {
+          ...cached.entitlements.subscription,
+          status: validityExceeded ? 'expired' : cached.entitlements.subscription.status,
+        },
+      },
+      offlineExpired: true,
+    };
+  }
+
+  return { entitlements: cached.entitlements, offlineExpired: false };
 }
 
 async function readSubscriptionCache(userId: string): Promise<CachedEntitlementsPayload | null> {
   try {
     const raw = await AsyncStorage.getItem(`${CACHE_KEY_PREFIX}${userId}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as CachedEntitlementsPayload;
-    if (!parsed?.entitlements?.limits || !parsed?.entitlements?.usage) return null;
-    return parsed;
+    if (raw) {
+      const parsed = JSON.parse(raw) as CachedEntitlementsPayload;
+      if (parsed?.entitlements?.limits && parsed?.entitlements?.usage) {
+        return parsed;
+      }
+    }
   } catch {
-    return null;
+    // Fallback a SQLite sync_metadata
   }
+
+  try {
+    const row = await withDB((db) =>
+      db.getFirstAsync<{ value: string }>(
+        'SELECT value FROM sync_metadata WHERE key = ?',
+        [`${SQLITE_META_PREFIX}${userId}`]
+      )
+    );
+    if (row?.value) {
+      const parsed = JSON.parse(row.value) as CachedEntitlementsPayload;
+      if (parsed?.entitlements?.limits && parsed?.entitlements?.usage) {
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignorar error de lectura SQLite
+  }
+  return null;
 }
 
 async function writeSubscriptionCache(
@@ -243,18 +307,32 @@ async function writeSubscriptionCache(
   entitlements: SubscriptionEntitlements
 ): Promise<number> {
   const updatedAt = Date.now();
+  const validUntil = computeKnownValidUntilMs(entitlements);
+  const payload: CachedEntitlementsPayload = { entitlements, updatedAt, validUntil };
+  const serialized = JSON.stringify(payload);
+
   try {
-    await AsyncStorage.setItem(
-      `${CACHE_KEY_PREFIX}${userId}`,
-      JSON.stringify({ entitlements, updatedAt })
+    await AsyncStorage.setItem(`${CACHE_KEY_PREFIX}${userId}`, serialized);
+  } catch {
+    // Ignorar error de escritura en AsyncStorage
+  }
+
+  try {
+    await withDB((db) =>
+      db.runAsync(
+        'INSERT OR REPLACE INTO sync_metadata (key, value) VALUES (?, ?)',
+        [`${SQLITE_META_PREFIX}${userId}`, serialized]
+      )
     );
   } catch {
-    // Ignorar error de escritura en caché local
+    // Ignorar error de escritura en SQLite
   }
+
   return updatedAt;
 }
 
 let activeChannel: RealtimeChannel | null = null;
+let netInfoUnsubscribe: (() => void) | null = null;
 let subscribedUserId: string | null = null;
 
 const initialEntitlements = buildDefaultEntitlements('free');
@@ -315,7 +393,8 @@ export const useSubscriptionStore = create<SubscriptionStoreState>((set, get) =>
       if (get().lastUpdatedAt === null) {
         const cached = await readSubscriptionCache(userId);
         if (cached) {
-          const c = cached.entitlements;
+          const evaluated = evaluateOfflineEntitlements(cached);
+          const c = evaluated.entitlements;
           hasCachedOrMemoryData = true;
           set({
             isPremium: Boolean(c.is_premium),
@@ -399,6 +478,17 @@ export const useSubscriptionStore = create<SubscriptionStoreState>((set, get) =>
     }
 
     subscribedUserId = userId;
+    if (!netInfoUnsubscribe) {
+      let wasOffline = false;
+      netInfoUnsubscribe = NetInfo.addEventListener((state) => {
+        const online = Boolean(state.isConnected && state.isInternetReachable !== false);
+        if (online && (wasOffline || get().isOfflineFallback)) {
+          void get().refresh();
+        }
+        wasOffline = !online;
+      });
+    }
+
     activeChannel = supabase
       .channel(`mobile_subscription_sync_${userId}`)
       .on(
@@ -420,6 +510,10 @@ export const useSubscriptionStore = create<SubscriptionStoreState>((set, get) =>
 
   stopRealtimeSync: () => {
     subscribedUserId = null;
+    if (netInfoUnsubscribe) {
+      netInfoUnsubscribe();
+      netInfoUnsubscribe = null;
+    }
     if (activeChannel) {
       supabase.removeChannel(activeChannel).catch(() => {});
       activeChannel = null;

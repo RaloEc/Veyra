@@ -316,22 +316,38 @@ export default function RootLayout() {
             setSession(nextSession);
         };
 
+        const isRefreshTokenError = (err: any) => {
+            const msg = String(err?.message || '');
+            return (
+                msg.includes('Refresh Token') ||
+                msg.includes('refresh_token_not_found') ||
+                err?.code === 'refresh_token_not_found' ||
+                err?.name === 'AuthApiError'
+            );
+        };
+
+        const clearOrphanedSession = () => {
+            console.log('[Auth] Limpiando sesión huérfana de almacenamiento local...');
+            setTimeout(() => supabase.auth.signOut({ scope: 'local' }).catch(() => { }), 0);
+            if (isMounted) applySessionIfChanged(null);
+        };
+
         const checkSession = async () => {
             try {
                 const sessionPromise = supabase.auth.getSession();
                 const timeoutPromise = new Promise((_, reject) =>
                     setTimeout(() => reject(new Error('Session check timeout')), 4000)
                 );
-                const { data: { session } } = (await Promise.race([sessionPromise, timeoutPromise])) as any;
-                if (isMounted) applySessionIfChanged(session);
+                const result = (await Promise.race([sessionPromise, timeoutPromise])) as any;
+                if (result?.error && isRefreshTokenError(result.error)) {
+                    clearOrphanedSession();
+                    return;
+                }
+                if (isMounted) applySessionIfChanged(result?.data?.session ?? null);
             } catch (e: any) {
                 console.warn('[Auth] Session check timed out or failed:', e);
-                // Si el refresh token es inválido o no se encuentra en el servidor, limpiar sesión huérfana
-                const errMsg = String(e?.message || '');
-                if (errMsg.includes('Refresh Token') || errMsg.includes('refresh_token_not_found') || e?.name === 'AuthApiError') {
-                    console.log('[Auth] Limpiando sesión huérfana de almacenamiento local...');
-                    setTimeout(() => supabase.auth.signOut().catch(() => { }), 0);
-                    if (isMounted) applySessionIfChanged(null);
+                if (isRefreshTokenError(e)) {
+                    clearOrphanedSession();
                 }
             } finally {
                 if (isMounted) {
@@ -779,6 +795,13 @@ export default function RootLayout() {
                     }
                 } catch (e) {
                     console.warn('[RootLayout] Error handling event deep link:', e);
+                }
+            } else if (url.includes('billing/return')) {
+                try {
+                    void useSubscriptionStore.getState().refresh();
+                    router.push('/profile' as any);
+                } catch (e) {
+                    console.warn('[RootLayout] Error handling billing return deep link:', e);
                 }
             } else if (url.includes('discipline-mode')) {
                 try {
