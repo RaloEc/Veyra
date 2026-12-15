@@ -3,6 +3,7 @@ import { AIProvider, ToolDefinition, validateInputLimits } from './provider';
 import { AIInput, AIOutput, AIError, AI_MODELS } from '../types';
 import { getClientTimezone, useSubscriptionStore } from '../../../store/useSubscriptionStore';
 import { toast } from '../../toast';
+import { trackUsage } from '../../../services/telemetryService';
 
 /**
  * GeminiProvider
@@ -48,6 +49,10 @@ export class GeminiProvider implements AIProvider {
       }
 
       const usage = (data as any)?.usage;
+      trackUsage(
+        payload.action === 'generateMultimodal' ? 'ai_multimodal' : 'ai_quick_add',
+        'ai_request',
+      );
       if (usage) {
         void useSubscriptionStore.getState().refresh();
         if (usage.warning_80pct && usage.tier !== 'pro') {

@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { trackUsage } from './telemetryService';
 import { APP_CONFIG } from '../constants/appConfig';
 import {
     CollabTargetType,
@@ -184,6 +185,7 @@ export const CollaborationService = {
         const inviteCode = data.invite_code;
         const deepLink = `veyra://join?code=${inviteCode}`;
         const inviteUrl = `${APP_CONFIG.baseUrl}/join?code=${inviteCode}`;
+        trackUsage('collaboration', 'share');
 
         // Registrar inmediatamente en el historial de actividad con el nombre de usuario real del propietario
         try {
@@ -382,6 +384,7 @@ export const CollaborationService = {
         const inviteCode = data.invite_code;
         const deepLink = `veyra://join?code=${inviteCode}`;
         const inviteUrl = `${APP_CONFIG.baseUrl}/join?code=${inviteCode}`;
+        trackUsage('collaboration', 'share');
 
         try {
             const { useStore } = await import('../store/useStore');

@@ -4,6 +4,13 @@ import { getDB } from '../db';
 import { EventService, isEventOccurringOnDate } from './eventService';
 import { extractPlainTextFromPages } from '../utils/pageUtils';
 
+export interface ActiveWidgetsMap {
+    today: number;
+    notes: number;
+    quick: number;
+    schedule: number;
+}
+
 export interface WidgetStoreCallbacks {
     getReminders?: () => Reminder[];
     getEvents?: () => CalendarEvent[];
@@ -1028,6 +1035,32 @@ export const WidgetService = {
         } catch (error) {
             console.warn('[WidgetService] Error solicitando anclar el widget de horario:', error);
             return false;
+        }
+    },
+
+    /**
+     * Obtiene el conteo de instancias activas en el launcher por tipo de widget
+     */
+    async getActiveWidgets(): Promise<ActiveWidgetsMap> {
+        const empty: ActiveWidgetsMap = { today: 0, notes: 0, quick: 0, schedule: 0 };
+        if (!this.isAvailable()) {
+            return empty;
+        }
+
+        try {
+            if (typeof VeyraWidgetModule.getActiveWidgets === 'function') {
+                const res = await VeyraWidgetModule.getActiveWidgets();
+                return {
+                    today: Number(res?.today ?? 0),
+                    notes: Number(res?.notes ?? 0),
+                    quick: Number(res?.quick ?? 0),
+                    schedule: Number(res?.schedule ?? 0),
+                };
+            }
+            return empty;
+        } catch (error) {
+            console.warn('[WidgetService] Error obteniendo widgets activos:', error);
+            return empty;
         }
     }
 };

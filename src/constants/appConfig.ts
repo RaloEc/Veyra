@@ -6,5 +6,5 @@
 export const APP_CONFIG = {
     domain: 'veyra-lake.vercel.app',
     baseUrl: 'https://veyra-lake.vercel.app',
-    supportEmail: 'soporte@kuraly.app',
+    supportEmail: 'soporte@index.app',
 };

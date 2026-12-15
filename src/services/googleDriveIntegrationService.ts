@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import { VeyraDrivePicker } from '../../modules/veyra-drive-picker';
 import { supabase } from '../lib/supabase';
+import { trackUsage } from './telemetryService';
 
 const SUPABASE_URL =
   process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://rrwoompvuggcczggfgiq.supabase.co';
@@ -272,6 +273,10 @@ export async function attachDriveFilesToTarget(
   }
   if (res.status !== 200 && res.status !== 422) {
     throw new Error(json?.error || `No se pudieron adjuntar los archivos (HTTP ${res.status}).`);
+  }
+
+  if (json?.ok) {
+    trackUsage('google_drive', 'upload');
   }
 
   return {

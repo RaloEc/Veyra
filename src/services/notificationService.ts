@@ -1,5 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
+import * as Device from 'expo-device';
 import { Reminder, ControlLevel, CalendarEvent } from '../types/db';
 import { Platform } from 'react-native';
 import { format } from 'date-fns';
@@ -709,6 +710,18 @@ export const NotificationService = {
             if (!token) return null;
 
             const platform = Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'web';
+            const deviceModel =
+                [Device.brand, Device.modelName].filter(Boolean).join(' ') ||
+                Device.deviceName ||
+                undefined;
+
+            let location: string | undefined;
+            try {
+                const { data: locData } = await supabase.functions.invoke('get-ip-location');
+                if (locData?.location) location = locData.location;
+            } catch {
+                // Ubicación opcional
+            }
 
             const { error } = await supabase.from('push_tokens').upsert(
                 {
@@ -716,6 +729,8 @@ export const NotificationService = {
                     token,
                     platform,
                     device_id: Constants.installationId || undefined,
+                    device_model: deviceModel,
+                    location,
                     updated_at: new Date().toISOString(),
                 },
                 { onConflict: 'user_id,token' }

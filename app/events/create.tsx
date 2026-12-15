@@ -174,8 +174,8 @@ export default function CreateOrEditEventScreen() {
     const { colors, accent, isDark, isAmoled } = useVeyraTheme();
 
     const screenBgColor = isAmoled ? '#000000' : (isDark ? '#121212' : '#F8FAFC');
-    const cardBgColor = isAmoled ? '#161616' : (isDark ? '#22242B' : '#FFFFFF');
-    const controlBgColor = isAmoled ? '#222222' : (isDark ? '#2D3039' : '#F1F5F9');
+    const cardBgColor = isAmoled ? '#161616' : (isDark ? '#1E1E1E' : '#FFFFFF');
+    const controlBgColor = isAmoled ? '#222222' : (isDark ? '#2A2A2A' : '#F1F5F9');
     const cardBorderColor = isAmoled ? 'rgba(255, 255, 255, 0.14)' : (isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.08)');
     const controlBorderColor = isAmoled ? 'rgba(255, 255, 255, 0.18)' : (isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)');
 

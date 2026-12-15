@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NotificationService } from '../services/notificationService';
 import { RealtimeService } from '../services/realtimeService';
+import { trackUsage } from '../services/telemetryService';
 import { useSubscriptionStore } from './useSubscriptionStore';
 
 export type PomodoroMode = 'work' | 'shortBreak' | 'longBreak';
@@ -182,6 +183,9 @@ export const usePomodoroStore = create<PomodoroStoreState>((set, get) => ({
         };
         set(nextState);
         await persistState(nextState);
+        if (state.mode === 'work') {
+            trackUsage('pomodoro', 'complete');
+        }
         await NotificationService.cancelPomodoroNotification();
         RealtimeService.broadcastPomodoro({
             ...nextState,
@@ -201,6 +205,9 @@ export const usePomodoroStore = create<PomodoroStoreState>((set, get) => ({
         };
         set(nextState);
         await persistState(nextState);
+        if (state.mode === 'work') {
+            trackUsage('pomodoro', 'complete');
+        }
         await NotificationService.cancelPomodoroNotification();
         RealtimeService.broadcastPomodoro({
             ...nextState,
@@ -226,6 +233,9 @@ export const usePomodoroStore = create<PomodoroStoreState>((set, get) => ({
         };
         set(nextState);
         await persistState(nextState);
+        if (state.mode === 'work') {
+            trackUsage('pomodoro', 'complete');
+        }
         RealtimeService.broadcastPomodoro({
             ...nextState,
             senderId: state.clientId,
@@ -264,6 +274,9 @@ export const usePomodoroStore = create<PomodoroStoreState>((set, get) => ({
 
         set(nextState);
         await persistState(nextState);
+        if (state.mode === 'work') {
+            trackUsage('pomodoro', 'complete');
+        }
 
         if (isRunning && endTimeMs) {
             await NotificationService.schedulePomodoroNotification(mode, endTimeMs);

@@ -7,6 +7,7 @@ import { CollaborationService } from '../services/collaborationService';
 import { SyncService, registerSyncStoreHandlers } from '../services/syncService';
 import { computeNoteChangeDetail } from '../utils/diffNoteChanges';
 import { supabase } from '../lib/supabase';
+import { trackUsage } from '../services/telemetryService';
 import { getDB } from '../db';
 import { computeNotePreviewText } from '../utils/pageUtils';
 
@@ -162,6 +163,7 @@ export const useNotesStore = create<NotesState>((set, get) => ({
                 set(state => ({
                     notes: sortNotesList([newNote, ...state.notes.filter(n => n.id !== newNote.id)])
                 }));
+                trackUsage('notes', 'create');
             }
 
             if (userId && (isFolderShared || useStore.getState().cloudSyncEnabled) && newNote) {

@@ -267,13 +267,14 @@ export default function EventDetailScreen() {
     );
 
     const screenBgColor = isAmoled ? '#000000' : isDark ? '#121212' : '#F8FAFC';
-    const cardBgColor = isAmoled ? '#141414' : isDark ? '#1C1E26' : '#FFFFFF';
-    const controlBgColor = isAmoled ? '#1E1E1E' : isDark ? '#262934' : '#F1F5F9';
+    const cardBgColor = isAmoled ? '#141414' : isDark ? '#1C1C1C' : '#FFFFFF';
+    const controlBgColor = isAmoled ? '#1E1E1E' : isDark ? '#262626' : '#F1F5F9';
     const cardBorderColor = isAmoled
-        ? 'rgba(255, 255, 255, 0.12)'
-        : isDark
         ? 'rgba(255, 255, 255, 0.08)'
-        : 'rgba(0, 0, 0, 0.07)';
+        : isDark
+        ? 'rgba(255, 255, 255, 0.05)'
+        : 'rgba(0, 0, 0, 0.05)';
+    const [showAllNotes, setShowAllNotes] = useState(false);
 
     const eventColor = event?.color || accent.primary || '#3B82F6';
     const isShared = event?.is_shared === 1 || Boolean(event?.shared_owner_id);
@@ -959,48 +960,46 @@ export default function EventDetailScreen() {
                                 )}
                             </View>
                         ) : (
-                            <View style={styles.folderSetupRow}>
+                            <View style={{ flexDirection: 'row', gap: 8 }}>
                                 <TouchableOpacity
                                     activeOpacity={0.75}
                                     onPress={handleOpenCreateFolderModal}
-                                    style={[
-                                        styles.folderSetupTile,
-                                        {
-                                            backgroundColor: `${eventColor}12`,
-                                            borderColor: `${eventColor}40`,
-                                        },
-                                    ]}
+                                    style={{
+                                        flex: 1,
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        gap: 7,
+                                        paddingVertical: 10,
+                                        paddingHorizontal: 12,
+                                        borderRadius: 12,
+                                        backgroundColor: `${eventColor}14`,
+                                    }}
                                 >
-                                    <View style={[styles.setupTileIcon, { backgroundColor: `${eventColor}22` }]}>
-                                        <FolderPlus size={18} color={eventColor as any} />
-                                    </View>
-                                    <Text style={[styles.setupTileTitle, { color: eventColor }]}>
+                                    <FolderPlus size={15} color={eventColor as any} />
+                                    <Text style={{ fontSize: 13, fontWeight: '600', color: eventColor }}>
                                         Crear carpeta
-                                    </Text>
-                                    <Text style={[styles.setupTileSub, { color: colors.textSecondary }]}>
-                                        Organiza todos los apuntes de este evento
                                     </Text>
                                 </TouchableOpacity>
 
                                 <TouchableOpacity
                                     activeOpacity={0.75}
                                     onPress={() => setIsLinkFolderModalVisible(true)}
-                                    style={[
-                                        styles.folderSetupTile,
-                                        {
-                                            backgroundColor: cardBgColor,
-                                            borderColor: cardBorderColor,
-                                        },
-                                    ]}
+                                    style={{
+                                        flex: 1,
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        gap: 7,
+                                        paddingVertical: 10,
+                                        paddingHorizontal: 12,
+                                        borderRadius: 12,
+                                        backgroundColor: controlBgColor,
+                                    }}
                                 >
-                                    <View style={[styles.setupTileIcon, { backgroundColor: controlBgColor }]}>
-                                        <LinkIcon size={17} color={colors.textPrimary as any} />
-                                    </View>
-                                    <Text style={[styles.setupTileTitle, { color: colors.textPrimary }]}>
+                                    <LinkIcon size={14} color={colors.textPrimary as any} />
+                                    <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textPrimary }}>
                                         Vincular carpeta
-                                    </Text>
-                                    <Text style={[styles.setupTileSub, { color: colors.textSecondary }]}>
-                                        Conecta una carpeta de notas existente
                                     </Text>
                                 </TouchableOpacity>
                             </View>
@@ -1055,7 +1054,7 @@ export default function EventDetailScreen() {
 
                         {eventNotes.length > 0 ? (
                             <View style={styles.notesList}>
-                                {eventNotes.map(note => {
+                                {(showAllNotes ? eventNotes : eventNotes.slice(0, 3)).map(note => {
                                     const snippet = getNoteSnippet(note);
                                     const noteFolder = note.folder_id
                                         ? folders.find(f => f.id === note.folder_id)
@@ -1080,7 +1079,10 @@ export default function EventDetailScreen() {
                                                 styles.noteItemCard,
                                                 {
                                                     backgroundColor: cardBgColor,
-                                                    borderColor: cardBorderColor,
+                                                    borderWidth: 0,
+                                                    borderRadius: 12,
+                                                    paddingVertical: 11,
+                                                    paddingHorizontal: 13,
                                                 },
                                             ]}
                                         >
@@ -1157,6 +1159,24 @@ export default function EventDetailScreen() {
                                         </TouchableOpacity>
                                     );
                                 })}
+                                {eventNotes.length > 3 && (
+                                    <TouchableOpacity
+                                        activeOpacity={0.75}
+                                        onPress={() => setShowAllNotes(prev => !prev)}
+                                        style={{
+                                            paddingVertical: 10,
+                                            borderRadius: 12,
+                                            backgroundColor: controlBgColor,
+                                            alignItems: 'center',
+                                        }}
+                                    >
+                                        <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textSecondary }}>
+                                            {showAllNotes
+                                                ? 'Mostrar menos'
+                                                : `Ver todas las notas (${eventNotes.length})`}
+                                        </Text>
+                                    </TouchableOpacity>
+                                )}
                             </View>
                         ) : (
                             <View

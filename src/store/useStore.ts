@@ -12,6 +12,7 @@ import { triggerReminderCompletionCelebration } from '../services/celebrationSer
 import { SyncService, registerSyncStoreHandlers } from '../services/syncService';
 import { TagService, registerTagsChangedListener } from '../services/TagService';
 import { supabase } from '../lib/supabase';
+import { trackUsage } from '../services/telemetryService';
 import { parseRepeatRule, getNextRecurrenceDate } from '../utils/recurrence';
 import { Reminder, ControlLevel, ReminderStatus, Tag, normalizeControlLevel } from '../types/db';
 import { AccentTheme, isValidAccentTheme } from '../theme/accentColors';
@@ -215,6 +216,7 @@ export const useStore = create<AppState>()(
                     if (get().session?.user?.id && get().cloudSyncEnabled) {
                         get().triggerSync();
                     }
+                    trackUsage('reminders', 'create');
                     return reminder;
                 } catch (error) {
                     console.error('Failed to create reminder', error);
@@ -244,6 +246,7 @@ export const useStore = create<AppState>()(
                     const allTodayCompleted =
                         pendingToday.length === 1 && pendingToday[0].id === id;
                     triggerReminderCompletionCelebration({ allTodayCompleted });
+                    trackUsage('reminders', 'complete');
 
                     // Limpiar inmediatamente notificaciones de la barra (tanto nativas como de expo)
                     const storedIds = safeParseArray(reminder.notification_ids);
@@ -888,7 +891,7 @@ export const useStore = create<AppState>()(
                 if (currentUserId) {
                     await NotificationService.unregisterPushToken(currentUserId).catch(() => { });
                 }
-                await supabase.auth.signOut();
+                await supabase.auth.signOut({ scope: 'local' });
                 set({ session: null, userEmail: null, isPremium: false, lastSyncTime: null });
             },
             detailReminder: null,

@@ -12,6 +12,7 @@ import {
     Vibration,
     BackHandler,
     AppState,
+    TextInput,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -47,6 +48,8 @@ import {
     User,
     Link2,
     Lock,
+    Monitor,
+    Trash2,
 } from '@tamagui/lucide-icons';
 import Constants from 'expo-constants';
 
@@ -69,10 +72,12 @@ import {
     loadEscalationDelayMinutes,
     setStoredEscalationDelayMinutes,
 } from '../src/utils/reminderEscalation';
-import { WidgetService } from '../src/services/widgetService';
+import { ActiveWidgetsMap, WidgetService } from '../src/services/widgetService';
+import { WidgetPreviewCard, WidgetPreviewType } from '../src/components/widgets/WidgetPreviewCard';
 import { updateTodayWidget } from '../src/widgets/widgetUpdater';
 import { useNotesStore } from '../src/store/useNotesStore';
 import { useFoldersStore } from '../src/store/useFoldersStore';
+import { DeviceService, ConnectedDevice } from '../src/services/deviceService';
 
 type SettingsSection = 'main' | 'notifications' | 'appearance' | 'widgets' | 'cloud' | 'integrations' | 'legal';
 
@@ -89,6 +94,19 @@ export default function SettingsScreen() {
     const [showAlarmPermissionsModal, setShowAlarmPermissionsModal] = useState(false);
     const [showAlarmWarrantyBanner, setShowAlarmWarrantyBanner] = useState(false);
     const [showAddWidgetModal, setShowAddWidgetModal] = useState(false);
+    const [showNotesFilterModal, setShowNotesFilterModal] = useState(false);
+    const [notesFilterSearch, setNotesFilterSearch] = useState('');
+    const [connectedDevices, setConnectedDevices] = useState<ConnectedDevice[]>([]);
+    const [loadingDevices, setLoadingDevices] = useState(false);
+    const [removingDeviceId, setRemovingDeviceId] = useState<string | null>(null);
+    const [selectedDevice, setSelectedDevice] = useState<ConnectedDevice | null>(null);
+    const [previewWidgetType, setPreviewWidgetType] = useState<WidgetPreviewType>('today');
+    const [activeWidgets, setActiveWidgets] = useState<ActiveWidgetsMap>({
+        today: 0,
+        notes: 0,
+        quick: 0,
+        schedule: 0,
+    });
 
     const checkAlarmPermissionsStatus = useCallback(async () => {
         if (Platform.OS !== 'android') {
@@ -113,16 +131,24 @@ export default function SettingsScreen() {
         }
     }, []);
 
+    const refreshActiveWidgets = useCallback(async () => {
+        if (Platform.OS !== 'android') return;
+        const active = await WidgetService.getActiveWidgets();
+        setActiveWidgets(active);
+    }, []);
+
     useEffect(() => {
         void checkAlarmPermissionsStatus();
+        void refreshActiveWidgets();
         if (Platform.OS !== 'android') return;
         const sub = AppState.addEventListener('change', (nextState) => {
             if (nextState === 'active') {
                 void checkAlarmPermissionsStatus();
+                void refreshActiveWidgets();
             }
         });
         return () => sub.remove();
-    }, [checkAlarmPermissionsStatus]);
+    }, [checkAlarmPermissionsStatus, refreshActiveWidgets]);
     const [escalationDelayMin, setEscalationDelayMin] = useState<number>(() =>
         getCachedEscalationDelayMinutes()
     );
@@ -144,6 +170,66 @@ export default function SettingsScreen() {
             }).catch(() => {});
         }
     }, []);
+
+    useEffect(() => {
+        if (currentSection === 'widgets' && Platform.OS === 'android') {
+            void refreshActiveWidgets();
+        }
+    }, [currentSection, refreshActiveWidgets]);
+
+    const loadConnectedDevices = useCallback(async () => {
+        if (!session?.user?.id) {
+            setConnectedDevices([]);
+            return;
+        }
+        setLoadingDevices(true);
+        try {
+            const list = await DeviceService.fetchConnectedDevices(session.user.id);
+            setConnectedDevices(list);
+        } finally {
+            setLoadingDevices(false);
+        }
+    }, [session?.user?.id]);
+
+    useEffect(() => {
+        if (currentSection === 'cloud' && session?.user?.id) {
+            void loadConnectedDevices();
+        }
+    }, [currentSection, session?.user?.id, loadConnectedDevices]);
+
+    const handleRemoveDevice = (device: ConnectedDevice) => {
+        Alert.alert(
+            language === 'es' ? 'Desvincular dispositivo' : 'Unlink device',
+            language === 'es'
+                ? `¿Quieres cerrar la sesión en "${device.name}"?`
+                : `Sign out of "${device.name}"?`,
+            [
+                { text: language === 'es' ? 'Cancelar' : 'Cancel', style: 'cancel' },
+                {
+                    text: language === 'es' ? 'Desvincular' : 'Unlink',
+                    style: 'destructive',
+                    onPress: async () => {
+                        setRemovingDeviceId(device.id);
+                        const res = await DeviceService.removeDevice(device, session?.user?.id);
+                        setRemovingDeviceId(null);
+                        if (res.success) {
+                            setConnectedDevices((prev) => prev.filter((d) => d.id !== device.id));
+                            toast.success(
+                                language === 'es' ? 'Dispositivo desvinculado' : 'Device unlinked'
+                            );
+                        } else {
+                            toast.error(
+                                res.error ||
+                                    (language === 'es'
+                                        ? 'No se pudo desvincular'
+                                        : 'Could not unlink device')
+                            );
+                        }
+                    },
+                },
+            ]
+        );
+    };
 
     // Manejar el botón "Atrás" físico de Android para volver al Hub principal
     useEffect(() => {
@@ -213,7 +299,14 @@ export default function SettingsScreen() {
         { value: 'critical', label: t('settings.critical', 'Crítico'), color: isDark ? '#FB7185' : '#E11D48', badgeBg: isDark ? 'rgba(251, 113, 133, 0.15)' : 'rgba(225, 29, 72, 0.10)' },
     ];
 
-    const WIDGET_OPTIONS = [
+    const WIDGET_OPTIONS: Array<{
+        key: WidgetPreviewType;
+        title: string;
+        subtitle: string;
+        icon: any;
+        color: string;
+        action: () => Promise<boolean>;
+    }> = [
         {
             key: 'today',
             title: language === 'es' ? 'Widget "Hoy"' : '"Today" Widget',
@@ -255,16 +348,19 @@ export default function SettingsScreen() {
             toast.info(widget.title, {
                 description:
                     language === 'es'
-                        ? 'Sigue las instrucciones del sistema en tu pantalla para anclar el widget.'
-                        : 'Follow the system prompt to place the widget on your home screen.',
+                        ? 'Confirma el anclaje en el diálogo del sistema para colocar el widget en tu inicio.'
+                        : 'Confirm the system prompt to place the widget on your home screen.',
             });
+            setTimeout(() => {
+                void refreshActiveWidgets();
+            }, 900);
         } else {
-            toast.info(widget.title, {
-                description:
-                    language === 'es'
-                        ? 'Puedes añadirlo manteniendo pulsada la pantalla de inicio y buscando Index.'
-                        : 'You can add it by long-pressing your home screen and searching for Index.',
-            });
+            Alert.alert(
+                widget.title,
+                language === 'es'
+                    ? 'Tu launcher actual no permite añadir widgets automáticamente desde la app.\n\nPara añadirlo manualmente:\n1. Mantén pulsado un espacio vacío en tu pantalla de inicio.\n2. Toca "Widgets".\n3. Busca Veyra / Index y arrastra el widget.'
+                    : 'Your current launcher does not support automatic widget pinning.\n\nTo add it manually:\n1. Long-press an empty space on your home screen.\n2. Tap "Widgets".\n3. Find Veyra / Index and drag the widget.'
+            );
         }
     };
 
@@ -295,39 +391,6 @@ export default function SettingsScreen() {
         }
     };
 
-    const getSectionSubtitle = () => {
-        switch (currentSection) {
-            case 'notifications':
-                return language === 'es'
-                    ? 'Avisos en pantalla, tonos audibles, vibración y niveles de control'
-                    : 'Alerts, ringtones, vibration & urgency levels';
-            case 'appearance':
-                return language === 'es'
-                    ? 'Tema oscuro/claro, color de acento, idioma y formato horario'
-                    : 'Dark/light mode, accent color, language & time format';
-            case 'widgets':
-                return language === 'es'
-                    ? 'Estilos translúcidos, efecto esmerilado, escala y filtros de notas'
-                    : 'Translucent styles, frosted glow, scaling & note filters';
-            case 'cloud':
-                return language === 'es'
-                    ? 'Sincronización en la nube y respaldo de recordatorios y notas'
-                    : 'Cloud sync and backup for reminders and notes';
-            case 'integrations':
-                return language === 'es'
-                    ? 'Conecta Google Drive para adjuntar archivos sin usar tu cuota de Index'
-                    : 'Connect Google Drive to attach files without consuming Index quota';
-            case 'legal':
-                return language === 'es'
-                    ? 'Políticas de privacidad, términos de servicio y versión de Index'
-                    : 'Privacy policy, terms of service and Index version';
-            default:
-                return language === 'es'
-                    ? 'Personaliza tus alertas, apariencia, widgets y cuenta'
-                    : 'Customize alerts, appearance, widgets & account';
-        }
-    };
-
     const cardBgStyle = {
         backgroundColor: isDark ? 'rgba(255, 255, 255, 0.045)' : 'rgba(15, 23, 42, 0.035)',
     };
@@ -342,27 +405,15 @@ export default function SettingsScreen() {
                     icon={<ChevronLeft size={22} color={colors.textPrimary} />}
                     onPress={handleBack}
                 />
-                {currentSection !== 'main' && (
-                    <Text style={[styles.navHeaderSub, { color: colors.textMuted }]} numberOfLines={1}>
-                        {t('settings.title', 'Ajustes')}
-                    </Text>
-                )}
-                <View style={{ width: 36 }} />
+                <Text style={[styles.navHeaderTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+                    {getHeaderTitle()}
+                </Text>
             </View>
 
             <ScrollView
                 contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 48 }]}
                 showsVerticalScrollIndicator={false}
             >
-                {/* Visual Hero Title */}
-                <View style={styles.heroSection}>
-                    <Text style={[styles.heroTitle, { color: colors.textPrimary }]}>
-                        {getHeaderTitle()}
-                    </Text>
-                    <Text style={[styles.heroSubtitle, { color: colors.textSecondary }]}>
-                        {getSectionSubtitle()}
-                    </Text>
-                </View>
 
                 {/* ══════════════════════════════════════════════════════════════ */}
                 {/* 1. HUB PRINCIPAL DE AJUSTES                                    */}
@@ -1107,14 +1158,81 @@ export default function SettingsScreen() {
                 {/* ══════════════════════════════════════════════════════════════ */}
                 {currentSection === 'widgets' && Platform.OS === 'android' && (
                     <>
+                        {/* WIDGETS ACTIVOS EN EL LAUNCHER */}
+                        <View style={styles.sectionHeaderWrap}>
+                            <Text style={[styles.sectionHeaderText, { color: colors.textSecondary }]}>
+                                {language === 'es' ? 'WIDGETS EN TU PANTALLA DE INICIO' : 'WIDGETS ON YOUR HOME SCREEN'}
+                            </Text>
+                        </View>
+
+                        <View style={[styles.groupCard, cardBgStyle, { padding: 14, gap: 10 }]}>
+                            <View style={styles.activeWidgetsGrid}>
+                                {WIDGET_OPTIONS.map((w) => {
+                                    const count = activeWidgets[w.key] || 0;
+                                    const isActive = count > 0;
+                                    const WIcon = w.icon;
+                                    return (
+                                        <View
+                                            key={w.key}
+                                            style={[
+                                                styles.activeWidgetChip,
+                                                {
+                                                    backgroundColor: isActive
+                                                        ? (isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(16, 185, 129, 0.10)')
+                                                        : colors.surfaceElevated,
+                                                    borderColor: isActive
+                                                        ? (isDark ? 'rgba(16, 185, 129, 0.38)' : 'rgba(16, 185, 129, 0.30)')
+                                                        : 'transparent',
+                                                },
+                                            ]}
+                                        >
+                                            <WIcon size={15} color={isActive ? '#10B981' : colors.textMuted} />
+                                            <Text
+                                                numberOfLines={1}
+                                                style={[
+                                                    styles.activeWidgetChipLabel,
+                                                    { color: isActive ? colors.textPrimary : colors.textMuted },
+                                                ]}
+                                            >
+                                                {w.key === 'today'
+                                                    ? (language === 'es' ? 'Hoy' : 'Today')
+                                                    : w.key === 'notes'
+                                                    ? (language === 'es' ? 'Notas' : 'Notes')
+                                                    : w.key === 'quick'
+                                                    ? (language === 'es' ? 'Acciones' : 'Quick')
+                                                    : (language === 'es' ? 'Horario' : 'Schedule')}
+                                            </Text>
+                                            <View
+                                                style={[
+                                                    styles.activeWidgetDot,
+                                                    { backgroundColor: isActive ? '#10B981' : colors.textMuted },
+                                                ]}
+                                            />
+                                            <Text
+                                                style={{
+                                                    fontSize: 11,
+                                                    fontWeight: '700',
+                                                    color: isActive ? '#10B981' : colors.textMuted,
+                                                }}
+                                            >
+                                                {isActive
+                                                    ? (count > 1 ? `${count}x` : (language === 'es' ? 'Activo' : 'Active'))
+                                                    : (language === 'es' ? 'Inactivo' : 'Off')}
+                                            </Text>
+                                        </View>
+                                    );
+                                })}
+                            </View>
+                        </View>
+
                         {/* Fila Principal: Añadir Widget al Launcher */}
-                        <View style={[styles.groupCard, cardBgStyle]}>
+                        <View style={[styles.groupCard, cardBgStyle, { marginTop: 12 }]}>
                             <ModernSettingsRow
                                 icon={Plus}
                                 iconColor={accent.primary}
                                 iconBg={isDark ? 'rgba(59, 130, 246, 0.15)' : 'rgba(59, 130, 246, 0.10)'}
                                 title={language === 'es' ? 'Añadir widget a la pantalla' : 'Add widget to home screen'}
-                                description={language === 'es' ? 'Elige entre Hoy, Notas, Acciones o Horario' : 'Choose from Today, Notes, Quick or Classes'}
+                                description={language === 'es' ? 'Previsualiza y elige entre Hoy, Notas, Acciones o Horario' : 'Preview & choose from Today, Notes, Quick or Classes'}
                                 isLink
                                 onPress={() => setShowAddWidgetModal(true)}
                             />
@@ -1137,61 +1255,73 @@ export default function SettingsScreen() {
                                 }
                                 isLink
                                 onPress={() => {
-                                    const options: { text: string; onPress?: () => void; style?: 'cancel' | 'default' | 'destructive' }[] = [
-                                        {
-                                            text: language === 'es' ? 'Todas las notas' : 'All notes',
-                                            onPress: async () => {
-                                                await WidgetService.setNotesWidgetFilter({ mode: 'all' });
-                                                setNotesWidgetFilterState({ mode: 'all' });
-                                            }
-                                        },
-                                        {
-                                            text: language === 'es' ? 'Solo notas fijadas' : 'Pinned notes only',
-                                            onPress: async () => {
-                                                await WidgetService.setNotesWidgetFilter({ mode: 'pinned' });
-                                                setNotesWidgetFilterState({ mode: 'pinned' });
-                                            }
-                                        }
-                                    ];
-
-                                    if (folders.length > 0) {
-                                        folders.forEach(f => {
-                                            options.push({
-                                                text: `${language === 'es' ? 'Carpeta:' : 'Folder:'} ${f.name}`,
-                                                onPress: async () => {
-                                                    await WidgetService.setNotesWidgetFilter({ mode: 'folder', folderId: f.id });
-                                                    setNotesWidgetFilterState({ mode: 'folder', folderId: f.id });
-                                                }
-                                            });
-                                        });
-                                    }
-
-                                    const topNotes = notes.filter(n => n.is_pinned).slice(0, 5);
-                                    if (topNotes.length > 0) {
-                                        topNotes.forEach(n => {
-                                            options.push({
-                                                text: `${language === 'es' ? 'Nota única:' : 'Single note:'} ${n.title || (language === 'es' ? 'Sin título' : 'Untitled')}`,
-                                                onPress: async () => {
-                                                    await WidgetService.setNotesWidgetFilter({ mode: 'note', noteId: n.id });
-                                                    setNotesWidgetFilterState({ mode: 'note', noteId: n.id });
-                                                }
-                                            });
-                                        });
-                                    }
-
-                                    options.push({
-                                        text: language === 'es' ? 'Cancelar' : 'Cancel',
-                                        style: 'cancel'
-                                    });
-
-                                    Alert.alert(
-                                        language === 'es' ? 'Filtro para el Widget de Notas' : 'Notes Widget Filter',
-                                        language === 'es'
-                                            ? 'Selecciona qué notas deseas visualizar en el widget del launcher:'
-                                            : 'Select which notes to display on your launcher widget:',
-                                        options
-                                    );
+                                    setNotesFilterSearch('');
+                                    setShowNotesFilterModal(true);
                                 }}
+                            />
+                        </View>
+
+                        {/* PREVISUALIZADOR EN VIVO */}
+                        <View style={styles.sectionHeaderWrap}>
+                            <Text style={[styles.sectionHeaderText, { color: colors.textSecondary }]}>
+                                {language === 'es' ? 'VISTA PREVIA EN VIVO' : 'LIVE PREVIEW'}
+                            </Text>
+                        </View>
+
+                        <View style={[styles.groupCard, cardBgStyle, { padding: 14, gap: 12 }]}>
+                            <View style={[styles.segmentedControl, { backgroundColor: colors.surfaceElevated }]}>
+                                {WIDGET_OPTIONS.map((w) => {
+                                    const isSelected = previewWidgetType === w.key;
+                                    const shortTitle = w.key === 'today'
+                                        ? (language === 'es' ? 'Hoy' : 'Today')
+                                        : w.key === 'notes'
+                                        ? (language === 'es' ? 'Notas' : 'Notes')
+                                        : w.key === 'quick'
+                                        ? (language === 'es' ? 'Acciones' : 'Quick')
+                                        : (language === 'es' ? 'Horario' : 'Schedule');
+                                    return (
+                                        <TouchableOpacity
+                                            key={w.key}
+                                            activeOpacity={0.75}
+                                            onPress={() => setPreviewWidgetType(w.key)}
+                                            style={[
+                                                styles.segmentButton,
+                                                isSelected && {
+                                                    backgroundColor: isDark ? colors.surfaceCard : '#FFFFFF',
+                                                    shadowColor: '#000000',
+                                                    shadowOpacity: 0.08,
+                                                    shadowRadius: 3,
+                                                    elevation: 2,
+                                                },
+                                            ]}
+                                        >
+                                            <Text
+                                                numberOfLines={1}
+                                                style={[
+                                                    styles.segmentText,
+                                                    {
+                                                        color: isSelected ? colors.textPrimary : colors.textMuted,
+                                                        fontWeight: isSelected ? '700' : '500',
+                                                    },
+                                                ]}
+                                            >
+                                                {shortTitle}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
+                            </View>
+
+                            <WidgetPreviewCard
+                                type={previewWidgetType}
+                                isDark={isDark}
+                                isAmoled={isAmoled}
+                                accentColor={accent.primary}
+                                glassmorphic={widgetGlassmorphic ?? false}
+                                frostedGlass={widgetFrostedGlass ?? false}
+                                highContrast={widgetHighContrast ?? false}
+                                textScale={widgetTextScale ?? 1.0}
+                                language={language}
                             />
                         </View>
 
@@ -1423,6 +1553,112 @@ export default function SettingsScreen() {
                                 </>
                             )}
                         </View>
+
+                        {session && (
+                            <>
+                                <View style={[styles.sectionHeaderWrap, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+                                    <Text style={[styles.sectionHeaderText, { color: colors.textSecondary }]}>
+                                        {language === 'es' ? 'DISPOSITIVOS CONECTADOS' : 'CONNECTED DEVICES'}
+                                    </Text>
+                                    <TouchableOpacity
+                                        onPress={() => void loadConnectedDevices()}
+                                        disabled={loadingDevices}
+                                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                    >
+                                        <RefreshCw
+                                            size={14}
+                                            color={loadingDevices ? colors.textMuted : accent.primary}
+                                        />
+                                    </TouchableOpacity>
+                                </View>
+
+                                <View style={[styles.groupCard, cardBgStyle]}>
+                                    {loadingDevices && connectedDevices.length === 0 ? (
+                                        <View style={{ padding: 16 }}>
+                                            <Text style={{ fontSize: 13, color: colors.textMuted }}>
+                                                {language === 'es' ? 'Cargando dispositivos...' : 'Loading devices...'}
+                                            </Text>
+                                        </View>
+                                    ) : (
+                                        connectedDevices.map((device, index) => {
+                                            const isMobile =
+                                                device.type === 'mobile_android' || device.type === 'mobile_ios';
+                                            const DeviceIcon = isMobile ? Smartphone : Monitor;
+                                            const subtitleParts = [device.os];
+                                            if (device.location) subtitleParts.push(device.location);
+                                            if (device.isCurrent) {
+                                                subtitleParts.push(
+                                                    language === 'es' ? 'Sesión actual' : 'Current session'
+                                                );
+                                            }
+                                            const subtitle = subtitleParts.join(' · ');
+
+                                            return (
+                                                <React.Fragment key={device.id}>
+                                                    {index > 0 && <RowDivider />}
+                                                    <ModernSettingsRow
+                                                        icon={DeviceIcon}
+                                                        iconColor={device.isCurrent ? '#10B981' : accent.primary}
+                                                        iconBg={
+                                                            device.isCurrent
+                                                                ? isDark
+                                                                    ? 'rgba(16, 185, 129, 0.15)'
+                                                                    : 'rgba(16, 185, 129, 0.10)'
+                                                                : isDark
+                                                                ? 'rgba(59, 130, 246, 0.15)'
+                                                                : 'rgba(59, 130, 246, 0.10)'
+                                                        }
+                                                        title={device.name}
+                                                        description={subtitle}
+                                                        onPress={() => setSelectedDevice(device)}
+                                                        rightElement={
+                                                            device.isCurrent ? (
+                                                                <View
+                                                                    style={{
+                                                                        paddingHorizontal: 8,
+                                                                        paddingVertical: 3,
+                                                                        borderRadius: 999,
+                                                                        backgroundColor: isDark
+                                                                            ? 'rgba(16, 185, 129, 0.18)'
+                                                                            : 'rgba(16, 185, 129, 0.12)',
+                                                                    }}
+                                                                >
+                                                                    <Text
+                                                                        style={{
+                                                                            fontSize: 11,
+                                                                            fontWeight: '600',
+                                                                            color: '#10B981',
+                                                                        }}
+                                                                    >
+                                                                        {language === 'es' ? 'Actual' : 'Current'}
+                                                                    </Text>
+                                                                </View>
+                                                            ) : (
+                                                                <TouchableOpacity
+                                                                    onPress={() => handleRemoveDevice(device)}
+                                                                    disabled={removingDeviceId === device.id}
+                                                                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                                                    style={{ padding: 4 }}
+                                                                >
+                                                                    <Trash2
+                                                                        size={17}
+                                                                        color={
+                                                                            removingDeviceId === device.id
+                                                                                ? colors.textMuted
+                                                                                : '#EF4444'
+                                                                        }
+                                                                    />
+                                                                </TouchableOpacity>
+                                                            )
+                                                        }
+                                                    />
+                                                </React.Fragment>
+                                            );
+                                        })
+                                    )}
+                                </View>
+                            </>
+                        )}
                     </>
                 )}
 
@@ -1482,7 +1718,7 @@ export default function SettingsScreen() {
                 )}
             </ScrollView>
 
-            {/* Modal para Añadir Widgets (Limpio y Moderno) */}
+            {/* Modal para Añadir Widgets con Previsualización */}
             <Modal
                 visible={showAddWidgetModal}
                 transparent
@@ -1493,6 +1729,7 @@ export default function SettingsScreen() {
                     <View style={[styles.modalCard, {
                         backgroundColor: isDark ? '#16181D' : '#FFFFFF',
                         borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)',
+                        maxHeight: '86%',
                     }]}>
                         <View style={styles.modalHeader}>
                             <View style={{ flex: 1 }}>
@@ -1500,7 +1737,7 @@ export default function SettingsScreen() {
                                     {language === 'es' ? 'Añadir Widget al Launcher' : 'Add Widget to Launcher'}
                                 </Text>
                                 <Text style={[styles.modalSubtitle, { color: colors.textMuted }]}>
-                                    {language === 'es' ? 'Selecciona el widget que deseas anclar' : 'Select the widget you want to pin'}
+                                    {language === 'es' ? 'Previsualiza y selecciona el widget que deseas anclar' : 'Preview and select the widget you want to pin'}
                                 </Text>
                             </View>
                             <TouchableOpacity
@@ -1511,34 +1748,253 @@ export default function SettingsScreen() {
                             </TouchableOpacity>
                         </View>
 
-                        <View style={styles.widgetOptionsList}>
-                            {WIDGET_OPTIONS.map((item, index) => {
+                        <ScrollView
+                            showsVerticalScrollIndicator={false}
+                            contentContainerStyle={{ gap: 14, paddingBottom: 4 }}
+                        >
+                            {WIDGET_OPTIONS.map((item) => {
                                 const ItemIcon = item.icon;
+                                const activeCount = activeWidgets[item.key] || 0;
                                 return (
-                                    <React.Fragment key={item.key}>
-                                        {index > 0 && <View style={[styles.modalRowDivider, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.05)' }]} />}
-                                        <TouchableOpacity
-                                            activeOpacity={0.7}
-                                            onPress={() => handleAddWidget(item)}
-                                            style={styles.widgetOptionRow}
-                                        >
+                                    <View
+                                        key={item.key}
+                                        style={[
+                                            styles.addWidgetPreviewCard,
+                                            {
+                                                backgroundColor: isDark ? '#1E222B' : '#F8FAFC',
+                                                borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
+                                            },
+                                        ]}
+                                    >
+                                        <View style={styles.addWidgetCardTop}>
                                             <View style={[styles.widgetOptionIconBox, { backgroundColor: `${item.color}1E` }]}>
                                                 <ItemIcon size={20} color={item.color} strokeWidth={2.2} />
                                             </View>
                                             <View style={styles.widgetOptionTextCol}>
-                                                <Text style={[styles.widgetOptionTitle, { color: colors.textPrimary }]}>
-                                                    {item.title}
-                                                </Text>
+                                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                                                    <Text style={[styles.widgetOptionTitle, { color: colors.textPrimary }]}>
+                                                        {item.title}
+                                                    </Text>
+                                                    {activeCount > 0 && (
+                                                        <View style={styles.activeBadgePill}>
+                                                            <Text style={styles.activeBadgePillText}>
+                                                                {language === 'es' ? `Activo (${activeCount})` : `Active (${activeCount})`}
+                                                            </Text>
+                                                        </View>
+                                                    )}
+                                                </View>
                                                 <Text style={[styles.widgetOptionSub, { color: colors.textMuted }]}>
                                                     {item.subtitle}
                                                 </Text>
                                             </View>
-                                            <ChevronRight size={16} color={colors.textMuted} />
+                                        </View>
+
+                                        <WidgetPreviewCard
+                                            type={item.key}
+                                            isDark={isDark}
+                                            isAmoled={isAmoled}
+                                            accentColor={accent.primary}
+                                            glassmorphic={widgetGlassmorphic ?? false}
+                                            frostedGlass={widgetFrostedGlass ?? false}
+                                            highContrast={widgetHighContrast ?? false}
+                                            textScale={widgetTextScale ?? 1.0}
+                                            language={language}
+                                            compact
+                                        />
+
+                                        <TouchableOpacity
+                                            activeOpacity={0.8}
+                                            onPress={() => handleAddWidget(item)}
+                                            style={[styles.addWidgetBtn, { backgroundColor: accent.primary }]}
+                                        >
+                                            <Plus size={16} color="#FFFFFF" strokeWidth={2.5} />
+                                            <Text style={styles.addWidgetBtnText}>
+                                                {language === 'es' ? 'Añadir a inicio' : 'Add to home screen'}
+                                            </Text>
                                         </TouchableOpacity>
-                                    </React.Fragment>
+                                    </View>
                                 );
                             })}
+                        </ScrollView>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* Modal para Filtro del Widget de Notas */}
+            <Modal
+                visible={showNotesFilterModal}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowNotesFilterModal(false)}
+            >
+                <View style={styles.modalBackdrop}>
+                    <View style={[styles.modalCard, {
+                        backgroundColor: isDark ? '#16181D' : '#FFFFFF',
+                        borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)',
+                        maxHeight: '82%',
+                    }]}>
+                        <View style={styles.modalHeader}>
+                            <View style={{ flex: 1 }}>
+                                <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
+                                    {language === 'es' ? 'Filtro del Widget de Notas' : 'Notes Widget Filter'}
+                                </Text>
+                                <Text style={[styles.modalSubtitle, { color: colors.textMuted }]}>
+                                    {language === 'es' ? 'Elige qué notas mostrar en el launcher' : 'Choose which notes to show on your launcher'}
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                onPress={() => setShowNotesFilterModal(false)}
+                                style={[styles.modalCloseBtn, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)' }]}
+                            >
+                                <X size={18} color={colors.textPrimary} />
+                            </TouchableOpacity>
                         </View>
+
+                        <TextInput
+                            value={notesFilterSearch}
+                            onChangeText={setNotesFilterSearch}
+                            placeholder={language === 'es' ? 'Buscar carpeta o nota...' : 'Search folder or note...'}
+                            placeholderTextColor={colors.textMuted}
+                            style={[
+                                styles.filterSearchInput,
+                                {
+                                    backgroundColor: colors.surfaceElevated,
+                                    color: colors.textPrimary,
+                                    borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)',
+                                },
+                            ]}
+                        />
+
+                        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingBottom: 8 }}>
+                            <Text style={[styles.filterSectionLabel, { color: colors.textSecondary }]}>
+                                {language === 'es' ? 'MODO GENERAL' : 'GENERAL MODE'}
+                            </Text>
+                            {[
+                                {
+                                    key: 'all',
+                                    label: language === 'es' ? 'Todas las notas' : 'All notes',
+                                    active: notesWidgetFilter.mode === 'all',
+                                    onSelect: async () => {
+                                        await WidgetService.setNotesWidgetFilter({ mode: 'all' });
+                                        setNotesWidgetFilterState({ mode: 'all' });
+                                        setShowNotesFilterModal(false);
+                                    },
+                                },
+                                {
+                                    key: 'pinned',
+                                    label: language === 'es' ? 'Solo notas fijadas' : 'Pinned notes only',
+                                    active: notesWidgetFilter.mode === 'pinned',
+                                    onSelect: async () => {
+                                        await WidgetService.setNotesWidgetFilter({ mode: 'pinned' });
+                                        setNotesWidgetFilterState({ mode: 'pinned' });
+                                        setShowNotesFilterModal(false);
+                                    },
+                                },
+                            ].map((opt) => (
+                                <TouchableOpacity
+                                    key={opt.key}
+                                    activeOpacity={0.75}
+                                    onPress={opt.onSelect}
+                                    style={[
+                                        styles.filterOptionRow,
+                                        {
+                                            backgroundColor: opt.active
+                                                ? (isDark ? 'rgba(139, 92, 246, 0.16)' : 'rgba(139, 92, 246, 0.10)')
+                                                : colors.surfaceElevated,
+                                        },
+                                    ]}
+                                >
+                                    <FileText size={16} color={opt.active ? '#8B5CF6' : colors.textSecondary} />
+                                    <Text style={[styles.filterOptionText, { color: colors.textPrimary, flex: 1 }]}>
+                                        {opt.label}
+                                    </Text>
+                                    {opt.active && <Check size={16} color="#8B5CF6" />}
+                                </TouchableOpacity>
+                            ))}
+
+                            {folders.length > 0 && (
+                                <>
+                                    <Text style={[styles.filterSectionLabel, { color: colors.textSecondary, marginTop: 10 }]}>
+                                        {language === 'es' ? `CARPETAS (${folders.length})` : `FOLDERS (${folders.length})`}
+                                    </Text>
+                                    {folders
+                                        .filter((f) => !notesFilterSearch.trim() || f.name.toLowerCase().includes(notesFilterSearch.trim().toLowerCase()))
+                                        .map((f) => {
+                                            const active = notesWidgetFilter.mode === 'folder' && notesWidgetFilter.folderId === f.id;
+                                            const count = notes.filter((n) => !n.deleted && n.folder_id === f.id).length;
+                                            return (
+                                                <TouchableOpacity
+                                                    key={f.id}
+                                                    activeOpacity={0.75}
+                                                    onPress={async () => {
+                                                        await WidgetService.setNotesWidgetFilter({ mode: 'folder', folderId: f.id });
+                                                        setNotesWidgetFilterState({ mode: 'folder', folderId: f.id });
+                                                        setShowNotesFilterModal(false);
+                                                    }}
+                                                    style={[
+                                                        styles.filterOptionRow,
+                                                        {
+                                                            backgroundColor: active
+                                                                ? (isDark ? 'rgba(139, 92, 246, 0.16)' : 'rgba(139, 92, 246, 0.10)')
+                                                                : colors.surfaceElevated,
+                                                        },
+                                                    ]}
+                                                >
+                                                    <View style={[styles.folderDot, { backgroundColor: f.color || '#8B5CF6' }]} />
+                                                    <Text numberOfLines={1} style={[styles.filterOptionText, { color: colors.textPrimary, flex: 1 }]}>
+                                                        {f.name}
+                                                    </Text>
+                                                    <Text style={{ fontSize: 12, color: colors.textMuted, marginRight: 4 }}>
+                                                        {count}
+                                                    </Text>
+                                                    {active && <Check size={16} color="#8B5CF6" />}
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                </>
+                            )}
+
+                            {notes.filter((n) => !n.deleted).length > 0 && (
+                                <>
+                                    <Text style={[styles.filterSectionLabel, { color: colors.textSecondary, marginTop: 10 }]}>
+                                        {language === 'es' ? 'NOTA ESPECÍFICA' : 'SPECIFIC NOTE'}
+                                    </Text>
+                                    {notes
+                                        .filter((n) => !n.deleted)
+                                        .sort((a, b) => (b.is_pinned ? 1 : 0) - (a.is_pinned ? 1 : 0))
+                                        .filter((n) => !notesFilterSearch.trim() || (n.title || '').toLowerCase().includes(notesFilterSearch.trim().toLowerCase()))
+                                        .slice(0, 25)
+                                        .map((n) => {
+                                            const active = notesWidgetFilter.mode === 'note' && notesWidgetFilter.noteId === n.id;
+                                            return (
+                                                <TouchableOpacity
+                                                    key={n.id}
+                                                    activeOpacity={0.75}
+                                                    onPress={async () => {
+                                                        await WidgetService.setNotesWidgetFilter({ mode: 'note', noteId: n.id });
+                                                        setNotesWidgetFilterState({ mode: 'note', noteId: n.id });
+                                                        setShowNotesFilterModal(false);
+                                                    }}
+                                                    style={[
+                                                        styles.filterOptionRow,
+                                                        {
+                                                            backgroundColor: active
+                                                                ? (isDark ? 'rgba(139, 92, 246, 0.16)' : 'rgba(139, 92, 246, 0.10)')
+                                                                : colors.surfaceElevated,
+                                                        },
+                                                    ]}
+                                                >
+                                                    <FileText size={15} color={n.is_pinned ? '#F59E0B' : colors.textSecondary} />
+                                                    <Text numberOfLines={1} style={[styles.filterOptionText, { color: colors.textPrimary, flex: 1 }]}>
+                                                        {n.title || (language === 'es' ? 'Sin título' : 'Untitled')}
+                                                    </Text>
+                                                    {active && <Check size={16} color="#8B5CF6" />}
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                </>
+                            )}
+                        </ScrollView>
                     </View>
                 </View>
             </Modal>
@@ -1553,6 +2009,121 @@ export default function SettingsScreen() {
                     }}
                 />
             )}
+            {/* Modal de actividad del dispositivo */}
+            <Modal
+                visible={Boolean(selectedDevice)}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setSelectedDevice(null)}
+            >
+                <TouchableOpacity
+                    activeOpacity={1}
+                    onPress={() => setSelectedDevice(null)}
+                    style={{
+                        flex: 1,
+                        backgroundColor: 'rgba(0,0,0,0.55)',
+                        justifyContent: 'center',
+                        paddingHorizontal: 20,
+                    }}
+                >
+                    <TouchableOpacity
+                        activeOpacity={1}
+                        onPress={(e) => e.stopPropagation()}
+                        style={{
+                            backgroundColor: colors.surface,
+                            borderRadius: 18,
+                            padding: 18,
+                            borderWidth: 1,
+                            borderColor: colors.borderSubtle,
+                            gap: 12,
+                        }}
+                    >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <Text style={{ fontSize: 16, fontWeight: '700', color: colors.textPrimary, flex: 1 }} numberOfLines={1}>
+                                {selectedDevice?.name}
+                            </Text>
+                            <TouchableOpacity onPress={() => setSelectedDevice(null)} style={{ padding: 4 }}>
+                                <X size={18} color={colors.textMuted} />
+                            </TouchableOpacity>
+                        </View>
+
+                        <View style={{ gap: 8 }}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                                <Text style={{ fontSize: 13, color: colors.textMuted }}>
+                                    {language === 'es' ? 'Sistema' : 'System'}
+                                </Text>
+                                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textPrimary }}>
+                                    {selectedDevice?.os}
+                                    {selectedDevice?.isPwa ? ' (PWA)' : ''}
+                                </Text>
+                            </View>
+
+                            {selectedDevice?.model && (
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                                    <Text style={{ fontSize: 13, color: colors.textMuted }}>
+                                        {language === 'es' ? 'Modelo' : 'Model'}
+                                    </Text>
+                                    <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textPrimary }}>
+                                        {selectedDevice.model}
+                                    </Text>
+                                </View>
+                            )}
+
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                                <Text style={{ fontSize: 13, color: colors.textMuted }}>
+                                    {language === 'es' ? 'Ubicación aprox.' : 'Approx. location'}
+                                </Text>
+                                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textPrimary }}>
+                                    {selectedDevice?.location || (language === 'es' ? 'No disponible' : 'Unavailable')}
+                                </Text>
+                            </View>
+
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                                <Text style={{ fontSize: 13, color: colors.textMuted }}>
+                                    {language === 'es' ? 'Última actividad' : 'Last activity'}
+                                </Text>
+                                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textPrimary }}>
+                                    {selectedDevice?.lastActive
+                                        ? new Date(selectedDevice.lastActive).toLocaleString()
+                                        : '—'}
+                                </Text>
+                            </View>
+
+                            {selectedDevice?.createdAt && (
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                                    <Text style={{ fontSize: 13, color: colors.textMuted }}>
+                                        {language === 'es' ? 'Primer acceso' : 'First seen'}
+                                    </Text>
+                                    <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textPrimary }}>
+                                        {new Date(selectedDevice.createdAt).toLocaleString()}
+                                    </Text>
+                                </View>
+                            )}
+                        </View>
+
+                        {selectedDevice && !selectedDevice.isCurrent && (
+                            <TouchableOpacity
+                                onPress={() => {
+                                    const dev = selectedDevice;
+                                    setSelectedDevice(null);
+                                    handleRemoveDevice(dev);
+                                }}
+                                style={{
+                                    marginTop: 4,
+                                    paddingVertical: 11,
+                                    borderRadius: 12,
+                                    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                                    alignItems: 'center',
+                                }}
+                            >
+                                <Text style={{ fontSize: 14, fontWeight: '700', color: '#EF4444' }}>
+                                    {language === 'es' ? 'Desvincular dispositivo' : 'Unlink device'}
+                                </Text>
+                            </TouchableOpacity>
+                        )}
+                    </TouchableOpacity>
+                </TouchableOpacity>
+            </Modal>
         </SafeAreaView>
     );
 }
@@ -1634,34 +2205,20 @@ const styles = StyleSheet.create({
     navHeader: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between',
+        gap: 6,
         paddingHorizontal: 14,
         paddingVertical: 6,
     },
-    navHeaderSub: {
-        fontSize: 12.5,
-        fontWeight: '600',
-        letterSpacing: 0.2,
+    navHeaderTitle: {
+        flex: 1,
+        fontSize: 18,
+        fontWeight: '700',
+        letterSpacing: -0.3,
     },
     scrollContent: {
         paddingHorizontal: 16,
-        paddingTop: 2,
+        paddingTop: 6,
         gap: 12,
-    },
-    heroSection: {
-        paddingTop: 2,
-        paddingBottom: 6,
-    },
-    heroTitle: {
-        fontSize: 26,
-        fontWeight: '800',
-        letterSpacing: -0.6,
-    },
-    heroSubtitle: {
-        fontSize: 13,
-        fontWeight: '500',
-        marginTop: 3,
-        lineHeight: 18,
     },
     warrantyBanner: {
         flexDirection: 'row',
@@ -1933,5 +2490,96 @@ const styles = StyleSheet.create({
     modalRowDivider: {
         height: StyleSheet.hairlineWidth,
         marginLeft: 52,
+    },
+    activeWidgetsGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    activeWidgetChip: {
+        width: '48.5%',
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingHorizontal: 10,
+        paddingVertical: 9,
+        borderRadius: 12,
+        borderWidth: 1,
+    },
+    activeWidgetChipLabel: {
+        fontSize: 12.5,
+        fontWeight: '600',
+        flex: 1,
+    },
+    activeWidgetDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 3,
+    },
+    addWidgetPreviewCard: {
+        borderRadius: 16,
+        borderWidth: 1,
+        padding: 12,
+        gap: 10,
+    },
+    addWidgetCardTop: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+    },
+    activeBadgePill: {
+        backgroundColor: 'rgba(16, 185, 129, 0.16)',
+        paddingHorizontal: 7,
+        paddingVertical: 2,
+        borderRadius: 999,
+    },
+    activeBadgePillText: {
+        color: '#10B981',
+        fontSize: 10.5,
+        fontWeight: '700',
+    },
+    addWidgetBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        paddingVertical: 10,
+        borderRadius: 11,
+    },
+    addWidgetBtnText: {
+        color: '#FFFFFF',
+        fontSize: 13,
+        fontWeight: '700',
+    },
+    filterSearchInput: {
+        borderWidth: 1,
+        borderRadius: 12,
+        paddingHorizontal: 12,
+        paddingVertical: 9,
+        fontSize: 13.5,
+        marginBottom: 12,
+    },
+    filterSectionLabel: {
+        fontSize: 11,
+        fontWeight: '700',
+        letterSpacing: 0.6,
+        marginBottom: 4,
+    },
+    filterOptionRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        paddingHorizontal: 12,
+        paddingVertical: 11,
+        borderRadius: 12,
+    },
+    filterOptionText: {
+        fontSize: 13.5,
+        fontWeight: '600',
+    },
+    folderDot: {
+        width: 10,
+        height: 10,
+        borderRadius: 5,
     },
 });

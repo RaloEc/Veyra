@@ -487,7 +487,7 @@ const NoteItemRow = React.memo(function NoteItemRow({
                                     ? (isDark ? 'rgba(59, 130, 246, 0.16)' : 'rgba(59, 130, 246, 0.09)')
                                     : isFolderView
                                         ? (isDark ? 'rgba(255, 255, 255, 0.02)' : 'rgba(0, 0, 0, 0.015)')
-                                        : (isDark ? (colors.bg === '#000000' ? colors.surfaceCard : '#1C1F26') : '#FFFFFF'),
+                                        : (isDark ? (colors.bg === '#000000' ? colors.surfaceCard : '#1E1E1E') : '#FFFFFF'),
                                 borderRadius: isFolderView ? 12 : 0,
                             },
                             rowAnimatedStyle,
@@ -2440,7 +2440,7 @@ function NotesScreenComponent({ hideBars = false }: { hideBars?: boolean } = {})
                                     style={[
                                         styles.emptyIconWrapper,
                                         {
-                                            backgroundColor: isDark ? '#1F222A' : '#F1F5F9',
+                                            backgroundColor: isDark ? '#222222' : '#F1F5F9',
                                             borderColor: colors.borderSubtle,
                                         },
                                     ]}

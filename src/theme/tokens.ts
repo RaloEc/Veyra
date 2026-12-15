@@ -97,23 +97,23 @@ export const KURALY_TOKENS = {
     // ─── Theme Palettes (Unified Web + Android) ───────────────────────────
     colors: {
         dark: {
-            bg: '#0E0F11',
-            navBar: '#16181C',
-            surface: '#16181C',
-            surfaceElevated: '#1E2026',
-            surfaceCard: '#16181C',
+            bg: '#111111',
+            navBar: '#181818',
+            surface: '#181818',
+            surfaceElevated: '#222222',
+            surfaceCard: '#181818',
             surfaceHover: 'rgba(255, 255, 255, 0.04)',
 
             borderSubtle: 'rgba(255, 255, 255, 0.06)',
             borderMedium: 'rgba(255, 255, 255, 0.10)',
             borderStrong: 'rgba(255, 255, 255, 0.18)',
 
-            textPrimary: '#F3F4F6',
-            textSecondary: '#9CA3AF',
-            textMuted: '#6B7280',
-            textInverse: '#0E0F11',
+            textPrimary: '#F5F5F5',
+            textSecondary: '#A3A3A3',
+            textMuted: '#737373',
+            textInverse: '#111111',
 
-            glassBg: 'rgba(22, 24, 28, 0.82)',
+            glassBg: 'rgba(24, 24, 24, 0.82)',
             glassBorder: 'rgba(255, 255, 255, 0.08)',
             glassBackdrop: 'rgba(0, 0, 0, 0.65)',
         },

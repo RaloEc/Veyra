@@ -758,19 +758,18 @@ export default function NoteDetailAndEditScreen() {
         };
     }, [isYjsMode, id]);
 
-    // Disparar fade al haber pintado el contenido local (contentRendered) y persistencia lista
+    // Disparar fade en cuanto el contenido local esté pintado (contentRendered), sin bloquear la vista por persistencia
     useEffect(() => {
         if (!isYjsMode) return;
-        if (contentRendered && isYjsPersistenceReady === true && !hasTransitionedRef.current && !webViewReady) {
-            // Pequeño delay extra para permitir que el CSS del WebView se aplique completamente
+        if (contentRendered && !hasTransitionedRef.current && !webViewReady) {
             const timer = setTimeout(() => {
                 if (isComponentMountedRef.current) {
                     setWebViewReady(true);
                 }
-            }, 200);
+            }, 60);
             return () => clearTimeout(timer);
         }
-    }, [contentRendered, isYjsPersistenceReady, isYjsMode, webViewReady]);
+    }, [contentRendered, isYjsMode, webViewReady]);
 
     // Transición suave: cross-fade cached -> editor cuando el contenido está listo
     useEffect(() => {
@@ -778,16 +777,16 @@ export default function NoteDetailAndEditScreen() {
         if (webViewReady && !hasTransitionedRef.current) {
             hasTransitionedRef.current = true;
 
-            // Cross-fade suave: skeleton (1 -> 0, 250ms) y editor (0 -> 1, 250ms)
+            // Cross-fade suave y ágil: skeleton (1 -> 0, 160ms) y editor (0 -> 1, 160ms)
             Animated.parallel([
                 Animated.timing(cachedOpacityAnim, {
                     toValue: 0,
-                    duration: 250,
+                    duration: 160,
                     useNativeDriver: true,
                 }),
                 Animated.timing(editorOpacityAnim, {
                     toValue: 1,
-                    duration: 250,
+                    duration: 160,
                     useNativeDriver: true,
                 }),
             ]).start(() => {
@@ -798,14 +797,14 @@ export default function NoteDetailAndEditScreen() {
         }
     }, [webViewReady, isYjsMode]);
 
-    // Fallback: Si tras 3s no llega EDITOR_READY, forzar setWebViewReady(true) para no bloquear la UI
+    // Fallback: Si tras 1.8s no llega EDITOR_READY, forzar setWebViewReady(true) para no bloquear la UI
     useEffect(() => {
         if (!isYjsMode || !id || id === 'create') return;
         const fallbackTimer = setTimeout(() => {
             if (isComponentMountedRef.current && !webViewReady) {
                 setWebViewReady(true);
             }
-        }, 3000);
+        }, 1800);
         return () => clearTimeout(fallbackTimer);
     }, [isYjsMode, id, webViewReady]);
 
@@ -854,6 +853,38 @@ export default function NoteDetailAndEditScreen() {
 
         return `${base} • Móvil`;
     }, [userPermission, storeUserName, metaName, authEmail]);
+
+    const [localStatusBanner, setLocalStatusBanner] = useState<'no_session' | 'offline' | null>(null);
+    useEffect(() => {
+        if (!id || id === 'create') {
+            setLocalStatusBanner(null);
+            return;
+        }
+        if (!session) {
+            setLocalStatusBanner('no_session');
+            return;
+        }
+
+        let cancelled = false;
+        NetInfo.fetch()
+            .then((netState) => {
+                if (!cancelled) {
+                    setLocalStatusBanner(netState.isConnected === false ? 'offline' : null);
+                }
+            })
+            .catch(() => {});
+
+        const unsubscribe = NetInfo.addEventListener((netState) => {
+            if (!cancelled) {
+                setLocalStatusBanner(netState.isConnected === false ? 'offline' : null);
+            }
+        });
+
+        return () => {
+            cancelled = true;
+            unsubscribe();
+        };
+    }, [id, session]);
 
     const effectiveUserColor = React.useMemo(() => {
         const PALETTE = ['#8B5CF6', '#10B981', '#F59E0B', '#EC4899', '#3B82F6', '#06B6D4'];
@@ -3238,7 +3269,46 @@ export default function NoteDetailAndEditScreen() {
                         </View>
                     </Animated.View>
 
-
+                    {localStatusBanner && (
+                        <View
+                            style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 7,
+                                paddingHorizontal: 14,
+                                paddingVertical: 7,
+                                backgroundColor: isDark
+                                    ? 'rgba(245, 158, 11, 0.10)'
+                                    : 'rgba(245, 158, 11, 0.08)',
+                                borderBottomWidth: StyleSheet.hairlineWidth,
+                                borderBottomColor: isDark
+                                    ? 'rgba(245, 158, 11, 0.22)'
+                                    : 'rgba(245, 158, 11, 0.20)',
+                            }}
+                        >
+                            <View
+                                style={{
+                                    width: 6,
+                                    height: 6,
+                                    borderRadius: 3,
+                                    backgroundColor: '#F59E0B',
+                                }}
+                            />
+                            <Text
+                                style={{
+                                    flex: 1,
+                                    fontSize: 12,
+                                    fontWeight: '500',
+                                    color: isDark ? '#FCD34D' : '#B45309',
+                                }}
+                                numberOfLines={1}
+                            >
+                                {localStatusBanner === 'no_session'
+                                    ? 'Sin sesión · Mostrando copia local'
+                                    : 'Sin conexión · Mostrando versión local'}
+                            </Text>
+                        </View>
+                    )}
 
                     {/* Contenido Unificado — Selección mutuamente excluyente de editores */}
                     <View style={{ flex: 1 }}>

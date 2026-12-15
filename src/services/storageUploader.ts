@@ -3,6 +3,7 @@ import * as tus from 'tus-js-client';
 import { supabase } from '../lib/supabase';
 import { base64ToBytes } from '../poc-yjs/yjsLocalPersistence';
 import { buildAttachmentUri, primeSignedUrlCache } from './attachmentUriResolver';
+import { trackUsage } from './telemetryService';
 
 export type AttachmentTargetType = 'note' | 'reminder' | 'event';
 
@@ -428,6 +429,7 @@ export async function uploadFile(
     }
 
     const finalized = finalizeBody as UploadFinalizeResponse;
+    trackUsage('storage', 'upload');
 
     if (finalized.signed_url) {
       primeSignedUrlCache(

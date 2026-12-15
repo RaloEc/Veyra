@@ -19,6 +19,62 @@ interface CachedSignedUrl {
 const signedUrlCache = new Map<string, CachedSignedUrl>();
 const inflightRequests = new Map<string, Promise<string>>();
 
+const DISK_CACHE_DIR = `${FileSystem.documentDirectory || FileSystem.cacheDirectory || ''}veyra_attachments/`;
+
+async function readDiskCachedDataUri(attachmentId: string): Promise<string | null> {
+  if (!DISK_CACHE_DIR) return null;
+  try {
+    const filePath = `${DISK_CACHE_DIR}${attachmentId}.txt`;
+    const info = await FileSystem.getInfoAsync(filePath);
+    if (!info.exists) return null;
+    const content = await FileSystem.readAsStringAsync(filePath);
+    if (content && content.startsWith('data:')) {
+      primeSignedUrlCache(attachmentId, content, 3600);
+      return content;
+    }
+  } catch {
+    // Ignorar error de lectura de caché en disco
+  }
+  return null;
+}
+
+async function writeDiskCachedDataUri(attachmentId: string, dataUri: string): Promise<void> {
+  if (!DISK_CACHE_DIR || !dataUri.startsWith('data:')) return;
+  try {
+    await FileSystem.makeDirectoryAsync(DISK_CACHE_DIR, { intermediates: true }).catch(() => {});
+    const filePath = `${DISK_CACHE_DIR}${attachmentId}.txt`;
+    await FileSystem.writeAsStringAsync(filePath, dataUri);
+  } catch {
+    // Ignorar error de escritura en disco
+  }
+}
+
+async function cacheSignedUrlToDisk(attachmentId: string, signedUrl: string): Promise<void> {
+  if (!DISK_CACHE_DIR || !signedUrl.startsWith('http')) return;
+  const tempPath = `${DISK_CACHE_DIR}_tmp_${attachmentId}_${Date.now()}`;
+  try {
+    await FileSystem.makeDirectoryAsync(DISK_CACHE_DIR, { intermediates: true }).catch(() => {});
+    const dl = await FileSystem.downloadAsync(signedUrl, tempPath);
+    if (dl.status >= 200 && dl.status < 300) {
+      const rawMime =
+        dl.headers?.['content-type'] ||
+        dl.headers?.['Content-Type'] ||
+        'image/jpeg';
+      const mimeType = rawMime.split(';')[0].trim();
+      if (mimeType.startsWith('image/')) {
+        const base64 = await FileSystem.readAsStringAsync(tempPath, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        await writeDiskCachedDataUri(attachmentId, `data:${mimeType};base64,${base64}`);
+      }
+    }
+  } catch {
+    // Ignorar fallo en caché en segundo plano
+  } finally {
+    await FileSystem.deleteAsync(tempPath, { idempotent: true }).catch(() => {});
+  }
+}
+
 export function buildAttachmentUri(attachmentId: string): string {
   return `${VEYRA_ATTACHMENT_SCHEME}${attachmentId}`;
 }
@@ -273,6 +329,7 @@ async function fetchDriveProxyAsDataUri(attachmentId: string): Promise<string> {
       });
       const dataUri = `data:${mimeType};base64,${base64}`;
       primeSignedUrlCache(attachmentId, dataUri, 300);
+      void writeDiskCachedDataUri(attachmentId, dataUri);
       return dataUri;
     } finally {
       await FileSystem.deleteAsync(tempPath, { idempotent: true }).catch(() => {});
@@ -297,6 +354,9 @@ export async function resolveAttachmentUri(
   if (!options?.forceRefresh) {
     const cached = getValidCachedUrl(attachmentId);
     if (cached) return cached;
+
+    const diskCached = await readDiskCachedDataUri(attachmentId);
+    if (diskCached) return diskCached;
   } else {
     signedUrlCache.delete(attachmentId);
   }
@@ -305,17 +365,24 @@ export async function resolveAttachmentUri(
   if (existing) return existing;
 
   const promise = (async () => {
-    const payload = await postSignedUrlWithRetry({ attachment_id: attachmentId });
-    if (payload?.code === 'USE_DRIVE_PROXY') {
-      return await fetchDriveProxyAsDataUri(attachmentId);
-    }
+    try {
+      const payload = await postSignedUrlWithRetry({ attachment_id: attachmentId });
+      if (payload?.code === 'USE_DRIVE_PROXY') {
+        return await fetchDriveProxyAsDataUri(attachmentId);
+      }
 
-    if (!payload?.signed_url) {
-      throw new Error(payload?.error || 'Respuesta inválida de attachment-signed-url');
-    }
+      if (!payload?.signed_url) {
+        throw new Error(payload?.error || 'Respuesta inválida de attachment-signed-url');
+      }
 
-    primeSignedUrlCache(attachmentId, payload.signed_url, payload.expires_in ?? 300);
-    return payload.signed_url as string;
+      primeSignedUrlCache(attachmentId, payload.signed_url, payload.expires_in ?? 300);
+      void cacheSignedUrlToDisk(attachmentId, payload.signed_url);
+      return payload.signed_url as string;
+    } catch (err) {
+      const diskFallback = await readDiskCachedDataUri(attachmentId);
+      if (diskFallback) return diskFallback;
+      throw err;
+    }
   })();
 
   inflightRequests.set(attachmentId, promise);
@@ -339,6 +406,11 @@ export async function resolveAttachmentUrisInHtml(html: string): Promise<string>
   }
   if (ids.size === 0) return html;
 
+  const missingAfterMemory = Array.from(ids).filter((id) => !getValidCachedUrl(id));
+  if (missingAfterMemory.length > 0) {
+    await Promise.all(missingAfterMemory.map((id) => readDiskCachedDataUri(id)));
+  }
+
   const missing = Array.from(ids).filter((id) => !getValidCachedUrl(id));
   if (missing.length > 0) {
     const driveFallbackIds: string[] = [];
@@ -358,6 +430,7 @@ export async function resolveAttachmentUrisInHtml(html: string): Promise<string>
         const entry = results[id];
         if (entry?.ok && entry?.signed_url) {
           primeSignedUrlCache(id, entry.signed_url, entry.expires_in ?? 300);
+          void cacheSignedUrlToDisk(id, entry.signed_url);
         } else if (entry?.code === 'USE_DRIVE_PROXY') {
           driveFallbackIds.push(id);
         }

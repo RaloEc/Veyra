@@ -6,6 +6,9 @@
 # El MCP deploy_edge_function queda prohibido para producción.
 project_id = "rrwoompvuggcczggfgiq"
 
+[functions.admin-user-action]
+verify_jwt = true
+
 [functions.ai]
 verify_jwt = true
 

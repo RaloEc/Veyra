@@ -7,6 +7,7 @@ import { useStore, registerExternalStoreReloader } from './useStore';
 import { updateTodayWidget } from '../widgets/widgetUpdater';
 import { registerWidgetStoreCallbacks } from '../services/widgetService';
 import { registerSyncStoreHandlers } from '../services/syncService';
+import { trackUsage } from '../services/telemetryService';
 
 interface EventsState {
     events: CalendarEvent[];
@@ -98,6 +99,7 @@ export const useEventsStore = create<EventsState>((set, get) => ({
             // Recargar eventos
             await get().loadAllEvents();
             await get().loadEventsForDate(get().selectedDate);
+            trackUsage('events', 'create');
 
             if (useStore.getState().session?.user?.id && useStore.getState().cloudSyncEnabled) {
                 useStore.getState().triggerSync();

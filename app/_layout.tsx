@@ -43,6 +43,7 @@ import { VeyraToaster } from '../src/components/ui/VeyraToaster';
 import { UpgradePromptModal } from '../src/components/subscription/UpgradePromptModal';
 import { useSubscriptionStore } from '../src/store/useSubscriptionStore';
 import { loadEscalationDelayMinutes } from '../src/utils/reminderEscalation';
+import { TelemetryService } from '../src/services/telemetryService';
 
 const BACKGROUND_FETCH_TASK = 'background-reminder-check';
 const BACKGROUND_NOTIFICATION_TASK = 'background-notification-handler';
@@ -411,6 +412,7 @@ export default function RootLayout() {
             RealtimeService.startListening(session.user.id);
             void useSubscriptionStore.getState().refresh();
             useSubscriptionStore.getState().startRealtimeSync(session.user.id);
+            void TelemetryService.onSessionActive(session.user.id);
         } else {
             RealtimeService.stopListening();
             useSubscriptionStore.getState().stopRealtimeSync();
